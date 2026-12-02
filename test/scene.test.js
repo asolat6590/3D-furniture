@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { footprint } from '../public/js/geometry.js';
-import { BODY_RADIUS, entryPoint, itemBoxes, walk } from '../public/js/scene.js';
+import { aimedItem, BODY_RADIUS, entryPitch, entryPoint, eyeHeight, itemBoxes, walk } from '../public/js/scene.js';
 
 const room = { width: 400, length: 300, height: 270 };
 const item = (id, props) => ({ type: { id }, width: 100, length: 60, height: 80, x: 40, y: 30, rotated: false, ...props });
@@ -44,4 +44,24 @@ test('точка входа не внутри мебели', () => {
   const point = entryPoint(room, [blocker]);
   assert.deepEqual(walk(point, 0, 0, room, [blocker]), point);
   assert.ok(point.x <= 100 - BODY_RADIUS || point.x >= 300 + BODY_RADIUS || point.z <= 200 - BODY_RADIUS);
+});
+
+test('разворот на 180° переносит спинку на другую сторону', () => {
+  const back = (props) => itemBoxes(item('sofa', props))[1]; // деталь «спинка»
+  assert.deepEqual([back({}).z, back({ flipped: true }).z], [30, 75]);
+  assert.deepEqual([back({ rotated: true }).x, back({ rotated: true, flipped: true }).x], [85, 40]);
+});
+
+test('рост задаёт высоту глаз и наклон взгляда', () => {
+  assert.equal(eyeHeight(180, 270), 167);
+  assert.equal(eyeHeight(200, 150), 140);
+  assert.ok(entryPitch(180, 200) < entryPitch(110, 200));
+});
+
+test('под крестиком оказывается ближайший предмет', () => {
+  const near = item('desk', { x: 150, y: 150, height: 200 });
+  const far = item('wardrobe', { x: 150, y: 20, height: 200 });
+  const camera = { x: 200, y: 160, z: 290, yaw: 0, pitch: 0 };
+  assert.equal(aimedItem(camera, [far, near]), near);
+  assert.equal(aimedItem({ ...camera, yaw: Math.PI }, [far, near]), null);
 });

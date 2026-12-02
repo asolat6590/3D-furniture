@@ -71,12 +71,51 @@ function parts(type, w, l, h) {
 
 // Параллелепипеды предмета в координатах комнаты с учётом поворота.
 export function itemBoxes(item) {
-  const { x, y } = footprint(item);
-  return parts(item.type?.id, item.width, item.length, item.height)
+  const area = footprint(item);
+  const { x, y } = area;
+  const boxes = parts(item.type?.id, item.width, item.length, item.height)
     .map(([u, v, up, w, l, h, tone]) => (item.rotated
       // Поворот на 90°: спинка уходит к правой стороне.
       ? { x: x + item.length - v - l, y: up, z: y + u, w: l, h, d: w, tone }
       : { x: x + u, y: up, z: y + v, w, h, d: l, tone }));
+  if (!item.flipped) return boxes;
+  // Разворот на 180° внутри того же прямоугольника на полу.
+  return boxes.map((box) => ({
+    ...box,
+    x: 2 * area.x + area.w - box.x - box.w,
+    z: 2 * area.y + area.h - box.z - box.d,
+  }));
+}
+
+export const eyeHeight = (personHeight, roomHeight) =>
+  Math.min(Math.round(personHeight * 0.93), roomHeight - 10);
+
+// Наклон взгляда на точку в 80 см от пола: чем выше глаза, тем сильнее вниз.
+export function entryPitch(eye, distance) {
+  return Math.max(-0.8, Math.min(0.3, -Math.atan2(eye - 80, Math.max(distance, 100))));
+}
+
+// Ближайший предмет, на который смотрит камера (по его габаритам), или null.
+export function aimedItem(camera, items) {
+  const cos = Math.cos(camera.pitch);
+  const ray = [Math.sin(camera.yaw) * cos, Math.sin(camera.pitch), -Math.cos(camera.yaw) * cos];
+  const origin = [camera.x, camera.y, camera.z];
+  let best = null;
+  for (const item of items) {
+    const r = footprint(item);
+    const min = [r.x, 0, r.y];
+    const max = [r.x + r.w, item.height, r.y + r.h];
+    let near = 0;
+    let far = Infinity;
+    for (let axis = 0; axis < 3; axis++) {
+      const a = (min[axis] - origin[axis]) / ray[axis];
+      const b = (max[axis] - origin[axis]) / ray[axis];
+      near = Math.max(near, Math.min(a, b));
+      far = Math.min(far, Math.max(a, b));
+    }
+    if (near <= far && (!best || near < best.near)) best = { item, near };
+  }
+  return best?.item ?? null;
 }
 
 function inside(point, rect, radius) {

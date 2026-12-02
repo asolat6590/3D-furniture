@@ -1,7 +1,6 @@
 // Полноэкранный 3D-вид комнаты на чистом WebGL: обзор мышью, ходьба.
-import { entryPoint, itemBoxes, walk } from './scene.js';
+import { aimedItem, entryPitch, entryPoint, eyeHeight, itemBoxes, walk } from './scene.js';
 
-const EYE = 165; // высота глаз, см
 const SPEED = 150; // см/с, с Shift вдвое быстрее
 const TURN = 1.8; // рад/с
 
@@ -189,9 +188,10 @@ function createRenderer(canvas) {
   };
 }
 
-export function createView3d(root, { onClose }) {
+export function createView3d(root, { getScene, onRotate, onClose }) {
   const canvas = root.querySelector('canvas');
   const closeButton = root.querySelector('[data-close]');
+  const status = root.querySelector('[data-status]');
   const pressed = new Map(); // источник (клавиша или кнопка) → движение
   let renderer;
   let scene = null;
@@ -229,7 +229,20 @@ export function createView3d(root, { onClose }) {
     frame = requestAnimationFrame(tick);
   }
 
-  function open(room, items, badIds) {
+  function reload() {
+    scene = getScene();
+    renderer.load(buildMesh(scene.room, scene.items, scene.badIds));
+  }
+
+  // Поворачивает предмет, на который смотрит камера.
+  function rotateAimed() {
+    if (!camera || !renderer) return;
+    const item = aimedItem(camera, scene.items);
+    status.textContent = onRotate(item);
+    if (item) reload();
+  }
+
+  function open(personHeight) {
     root.hidden = false;
     renderer ??= createRenderer(canvas);
     root.querySelector('[data-unsupported]').hidden = Boolean(renderer);
@@ -238,15 +251,17 @@ export function createView3d(root, { onClose }) {
     closeButton.focus();
     if (!renderer) return;
 
-    scene = { room, items };
-    renderer.load(buildMesh(room, items, badIds));
+    status.textContent = '';
+    reload();
+    const { room, items } = scene;
     const start = entryPoint(room, items);
-    // Взгляд в центр комнаты, чуть вниз.
+    // Взгляд в сторону центра комнаты, наклон зависит от роста.
+    const eye = eyeHeight(personHeight, room.height);
     camera = {
       ...start,
-      y: Math.min(EYE, room.height - 10),
+      y: eye,
       yaw: Math.atan2(room.width / 2 - start.x, start.z - room.length / 2),
-      pitch: -0.3,
+      pitch: entryPitch(eye, Math.hypot(room.width / 2 - start.x, room.length / 2 - start.z)),
     };
     pressed.clear();
     last = performance.now();
@@ -268,6 +283,7 @@ export function createView3d(root, { onClose }) {
   document.addEventListener('keydown', (event) => {
     if (root.hidden) return;
     if (event.code === 'Escape') close();
+    else if (event.code === 'KeyR' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) rotateAimed();
     else if (event.code in MOVES && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       pressed.set(event.code, { move: MOVES[event.code], fast: event.shiftKey });
@@ -280,6 +296,7 @@ export function createView3d(root, { onClose }) {
     if (wentFullscreen && !document.fullscreenElement) close();
   });
   closeButton.addEventListener('click', close);
+  root.querySelector('[data-rotate]').addEventListener('click', rotateAimed);
 
   for (const button of root.querySelectorAll('[data-move]')) {
     const release = () => pressed.delete(button);

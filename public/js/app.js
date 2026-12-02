@@ -54,6 +54,15 @@ const plan = createPlan($('#plan'), {
 // Пока открыт 3D-вид, остальная страница недоступна для фокуса.
 const pageBlocks = document.querySelectorAll('body > header, body > main');
 const view3d = createView3d($('#view3d'), {
+  getScene: () => ({ room: state.room, items: state.items, badIds: badIds() }),
+  // Поворот из 3D меняет и план. Возвращает сообщение для 3D-вида.
+  onRotate: (item) => {
+    if (!item) return t('aim');
+    state.selectedId = item.id;
+    fillEditForm();
+    rotateSelected();
+    return [t('turned', { name: nameOf(item) }), ...issuesOf(item)].join(' ');
+  },
   onClose: () => {
     pageBlocks.forEach((block) => { block.inert = false; });
     $('#enter').focus();
@@ -61,8 +70,15 @@ const view3d = createView3d($('#view3d'), {
   },
 });
 $('#enter').addEventListener('click', () => {
+  const input = $('#person');
+  const height = Number(input.value);
+  const valid = Number.isInteger(height) && height >= 80 && height <= 230;
+  input.setAttribute('aria-invalid', String(!valid));
+  Object.assign($('#person-error').dataset, valid ? { min: '', max: '' } : { min: 80, max: 230 });
+  translateError($('#person-error'));
+  if (!valid) return;
   pageBlocks.forEach((block) => { block.inert = true; });
-  view3d.open(state.room, state.items, badIds());
+  view3d.open(height);
 });
 
 // Читает три размера из формы; при ошибке показывает её и возвращает null.
@@ -141,10 +157,11 @@ function renderList() {
   editForm.hidden = !selected();
 }
 
+const issuesOf = (item) => validate(item, state.room, othersFor(item)).map((issue) =>
+  t(issue.type, { ...issue, name: nameOf(item), other: issue.other && nameOf(issue.other) }));
+
 function renderAlerts() {
-  const messages = state.items.flatMap((item) =>
-    validate(item, state.room, othersFor(item)).map((issue) =>
-      t(issue.type, { ...issue, name: nameOf(item), other: issue.other && nameOf(issue.other) })));
+  const messages = state.items.flatMap(issuesOf);
 
   const list = $('#alerts');
   // Не переписываем без изменений, чтобы экранный диктор не повторял одно и то же.

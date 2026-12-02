@@ -42,12 +42,14 @@ export function validate(item, room, others) {
   return issues;
 }
 
-// Поворот на 90 градусов вокруг центра.
+// Поворот на 90 градусов вокруг центра. rotated задаёт, какая сторона лежит
+// вдоль X, flipped — развёрнут ли предмет на 180°: вместе это четыре положения.
 export function rotate(item) {
   const { w, h } = footprint(item);
   return {
     ...item,
     rotated: !item.rotated,
+    flipped: item.rotated ? !item.flipped : Boolean(item.flipped),
     x: Math.round(item.x + (w - h) / 2),
     y: Math.round(item.y + (h - w) / 2),
   };

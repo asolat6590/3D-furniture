@@ -26,7 +26,15 @@ test('пересечение и потолок', () => {
 test('поворот меняет стороны и сохраняет центр', () => {
   const turned = rotate(item({ x: 100, y: 100 }));
   assert.deepEqual(footprint(turned), { x: 125, y: 75, w: 50, h: 100 });
-  assert.deepEqual(rotate(turned), item({ x: 100, y: 100 }));
+  let full = turned;
+  const sides = [[turned.rotated, turned.flipped]];
+  for (let i = 0; i < 3; i++) {
+    full = rotate(full);
+    sides.push([full.rotated, full.flipped]);
+  }
+  // Четыре разных положения, после четвёртого поворота — исходное.
+  assert.deepEqual(sides, [[true, false], [false, true], [true, true], [false, false]]);
+  assert.deepEqual(full, item({ x: 100, y: 100, flipped: false }));
 });
 
 test('findPlace находит щель точного размера', () => {

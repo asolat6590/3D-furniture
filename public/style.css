@@ -110,3 +110,19 @@ button.primary, .lang button.active { background: #2f5d50; border-color: #2f5d50
 
 /* Без полосы прокрутки страницы поверх 3D-вида. */
 html:has(#view3d:not([hidden])) { overflow: hidden; }
+
+.enter-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 8px; }
+.enter-row label { width: 130px; margin: 0; }
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 24px;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+.turn { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 210px); }
+.turn p { margin: 0 0 6px; padding: 6px 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.turn p:empty { display: none; }

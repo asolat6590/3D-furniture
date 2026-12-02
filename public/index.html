@@ -61,7 +61,11 @@
     </aside>
 
     <section class="plan">
-      <button type="button" id="enter" class="primary" data-i18n="enter"></button>
+      <div class="enter-row">
+        <label><span data-i18n="personHeight"></span><input id="person" type="number" min="80" max="230" step="1" value="175"></label>
+        <button type="button" id="enter" class="primary" data-i18n="enter"></button>
+      </div>
+      <p class="error" id="person-error" role="alert"></p>
       <div id="plan-box">
         <canvas id="plan"></canvas>
       </div>
@@ -76,6 +80,11 @@
     <p class="overlay-hint" data-i18n="hint3d"></p>
     <p class="overlay-error" data-unsupported data-i18n="noWebgl" hidden></p>
     <button type="button" class="close" data-close data-i18n="exit"></button>
+    <span class="crosshair" aria-hidden="true">+</span>
+    <div class="turn">
+      <p data-status role="status"></p>
+      <button type="button" data-rotate data-i18n="rotate"></button>
+    </div>
     <div class="pad">
       <button type="button" data-move="ArrowLeft">⟲</button>
       <button type="button" data-move="KeyW">▲</button>

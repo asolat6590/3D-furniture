@@ -72,6 +72,14 @@ export function createPlan(canvas, { getScene, onSelect, onMove }) {
     ctx.lineWidth = selected ? 3 : 1;
     ctx.strokeRect(x, y, w, h);
 
+    // Толстая черта — задняя сторона (спинка), чтобы поворот был виден на плане.
+    const back = (item.rotated ? 1 : 0) + (item.flipped ? 2 : 0); // верх, право, низ, лево
+    const band = Math.min(5, w / 4, h / 4);
+    ctx.fillStyle = bad ? '#b3261e' : '#2f5d50';
+    ctx.fillRect(...[
+      [x, y, w, band], [x + w - band, y, band, h], [x, y + h - band, w, band], [x, y, band, h],
+    ][back]);
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);
