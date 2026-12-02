@@ -3,6 +3,7 @@ import { findPlace, rotate, shortage, validate } from './geometry.js';
 import { lang, setLang, t } from './i18n.js';
 import { MAX_WINDOWS, WALLS, wallLength, windowIssues } from './openings.js';
 import { createPlan } from './plan.js';
+import { furnish, missingFromPreset } from './presets.js';
 import { createView3d } from './view3d.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -285,9 +286,11 @@ function renderAlerts() {
 
   const notice = $('#notice');
   const { notice: current } = state;
+  // params и name могут быть функциями, чтобы названия переводились вместе с языком.
+  const params = typeof current?.params === 'function' ? current.params() : current?.params;
   const text = catalogFailed
     ? t('catalogError')
-    : current ? t(current.key, { ...current.params, name: current.name() }) : '';
+    : current ? t(current.key, { ...params, name: current.name?.() }) : '';
   if (notice.textContent !== text) notice.textContent = text;
   notice.classList.toggle('bad', catalogFailed || Boolean(current?.bad));
 }
@@ -340,6 +343,42 @@ function applyLang(next) {
   render();
 }
 
+function newItem(type, sizes) {
+  const numbers = state.items.filter((item) => item.type.id === type.id).map((item) => item.number);
+  return { id: nextId++, type, number: Math.max(0, ...numbers) + 1, ...sizes, x: 0, y: 0, rotated: false };
+}
+
+// Добавляет недостающие предметы набора; уже стоящая мебель не меняется.
+function addPreset() {
+  const types = missingFromPreset(state.roomType, state.items)
+    .map((id) => catalog.find((entry) => entry.id === id))
+    .filter(Boolean);
+  if (!types.length) {
+    if (catalog.length) state.notice = { key: 'presetFull', bad: false };
+    render();
+    return;
+  }
+  const wanted = types.map((type) => ({
+    id: nextId++, type, number: 1, width: type.width, length: type.length, height: type.height,
+    x: 0, y: 0, rotated: false,
+  }));
+  const { added, skipped } = furnish(state.room, state.windows, state.items, wanted);
+  for (const item of added) {
+    const numbers = state.items.filter((other) => other.type.id === item.type.id).map((other) => other.number);
+    state.items.push({ ...item, number: Math.max(0, ...numbers) + 1 });
+  }
+  state.notice = skipped.length
+    ? {
+      key: 'presetSkipped',
+      params: () => ({ count: added.length, list: skipped.map((item) => item.type.name[lang]).join(', ') }),
+      bad: true,
+    }
+    : { key: 'presetDone', params: { count: added.length }, bad: false };
+  render();
+}
+
+$('#preset').addEventListener('click', addPreset);
+
 function rotateSelected() {
   const item = selected();
   if (!item) return;
@@ -379,8 +418,7 @@ addForm.addEventListener('submit', (event) => {
   const sizes = readSizes(addForm, $('#add-error'), 1, 2000);
   if (!type || !sizes) return;
 
-  const numbers = state.items.filter((item) => item.type.id === type.id).map((item) => item.number);
-  const item = { id: nextId++, type, number: Math.max(0, ...numbers) + 1, ...sizes, x: 0, y: 0, rotated: false };
+  const item = newItem(type, sizes);
   state.items.push(item);
   const result = place(item);
   // О найденном месте при добавлении не сообщаем: это видно на плане.
