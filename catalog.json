@@ -1,0 +1,13 @@
+[
+  {"id":"bed-double","name":{"ru":"Кровать двуспальная","en":"Double bed"},"width":160,"length":200,"height":90},
+  {"id":"bed-single","name":{"ru":"Кровать односпальная","en":"Single bed"},"width":90,"length":200,"height":80},
+  {"id":"sofa","name":{"ru":"Диван","en":"Sofa"},"width":220,"length":95,"height":85},
+  {"id":"armchair","name":{"ru":"Кресло","en":"Armchair"},"width":80,"length":85,"height":90},
+  {"id":"wardrobe","name":{"ru":"Шкаф","en":"Wardrobe"},"width":150,"length":60,"height":220},
+  {"id":"dresser","name":{"ru":"Комод","en":"Dresser"},"width":100,"length":45,"height":85},
+  {"id":"desk","name":{"ru":"Письменный стол","en":"Desk"},"width":120,"length":60,"height":75},
+  {"id":"dining-table","name":{"ru":"Обеденный стол","en":"Dining table"},"width":140,"length":80,"height":75},
+  {"id":"chair","name":{"ru":"Стул","en":"Chair"},"width":45,"length":50,"height":90},
+  {"id":"nightstand","name":{"ru":"Тумба","en":"Nightstand"},"width":50,"length":40,"height":55},
+  {"id":"bookcase","name":{"ru":"Стеллаж","en":"Bookcase"},"width":80,"length":30,"height":200}
+]
