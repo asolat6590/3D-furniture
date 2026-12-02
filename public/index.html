@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мебель на заказ: планировщик комнаты</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 data-i18n="title"></h1>
+    <div class="lang">
+      <button type="button" data-lang="ru">RU</button>
+      <button type="button" data-lang="en">EN</button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <form id="room-form" novalidate>
+        <h2 data-i18n="room"></h2>
+        <div class="sizes">
+          <label><span data-i18n="width"></span><input name="width" type="number" min="50" max="2000" step="1" value="400"></label>
+          <label><span data-i18n="length"></span><input name="length" type="number" min="50" max="2000" step="1" value="300"></label>
+          <label><span data-i18n="height"></span><input name="height" type="number" min="50" max="2000" step="1" value="270"></label>
+        </div>
+        <p class="error" id="room-error" role="alert"></p>
+      </form>
+
+      <form id="add-form" novalidate>
+        <h2 data-i18n="newItem"></h2>
+        <label><span data-i18n="catalog"></span><select name="type"></select></label>
+        <div class="sizes">
+          <label><span data-i18n="width"></span><input name="width" type="number" min="1" max="2000" step="1"></label>
+          <label><span data-i18n="length"></span><input name="length" type="number" min="1" max="2000" step="1"></label>
+          <label><span data-i18n="height"></span><input name="height" type="number" min="1" max="2000" step="1"></label>
+        </div>
+        <p class="error" id="add-error" role="alert"></p>
+        <button type="submit" class="primary" data-i18n="add"></button>
+      </form>
+
+      <section>
+        <h2 data-i18n="inRoom"></h2>
+        <p class="hint" id="empty" data-i18n="empty"></p>
+        <ul id="items"></ul>
+        <form id="edit-form" novalidate hidden>
+          <div class="sizes">
+            <label><span data-i18n="width"></span><input name="width" type="number" min="1" max="2000" step="1"></label>
+            <label><span data-i18n="length"></span><input name="length" type="number" min="1" max="2000" step="1"></label>
+            <label><span data-i18n="height"></span><input name="height" type="number" min="1" max="2000" step="1"></label>
+          </div>
+          <p class="error" id="edit-error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="rotate" data-i18n="rotate"></button>
+            <button type="button" id="find" class="primary" data-i18n="find"></button>
+            <button type="button" id="remove" data-i18n="remove"></button>
+          </div>
+        </form>
+      </section>
+    </aside>
+
+    <section class="plan">
+      <div id="plan-box">
+        <canvas id="plan"></canvas>
+      </div>
+      <p class="hint" data-i18n="hint"></p>
+      <p id="notice" role="status"></p>
+      <ul id="alerts" aria-live="polite"></ul>
+    </section>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

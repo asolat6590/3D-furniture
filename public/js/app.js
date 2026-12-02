@@ -1,0 +1,268 @@
+// Состояние страницы и связка интерфейса с планом.
+import { findPlace, rotate, shortage, validate } from './geometry.js';
+import { lang, setLang, t } from './i18n.js';
+import { createPlan } from './plan.js';
+
+const $ = (selector) => document.querySelector(selector);
+const roomForm = $('#room-form');
+const addForm = $('#add-form');
+const editForm = $('#edit-form');
+const SIZES = ['width', 'length', 'height'];
+// Поля берутся через namedItem: form.elements.length — это число полей, а не поле «Длина».
+
+const state = {
+  room: { width: 400, length: 300, height: 270 },
+  items: [],
+  selectedId: null,
+  notice: null, // { key, params, itemId, bad } — переводится при отрисовке
+};
+let catalog = [];
+let nextId = 1;
+let catalogFailed = false;
+
+const selected = () => state.items.find((item) => item.id === state.selectedId);
+const othersFor = (item) => state.items.filter((other) => other.id !== item.id);
+
+// «Стул», «Стул 2», ... — номер различает одинаковые предметы.
+function nameOf(item) {
+  const name = item.type.name[lang];
+  return item.number > 1 ? `${name} ${item.number}` : name;
+}
+
+const plan = createPlan($('#plan'), {
+  getScene: () => ({
+    room: state.room,
+    items: state.items,
+    selectedId: state.selectedId,
+    badIds: new Set(state.items.filter((i) => validate(i, state.room, othersFor(i)).length).map((i) => i.id)),
+    label: nameOf,
+    unit: t('cm'),
+  }),
+  onSelect: (id) => select(id),
+  onMove: (id, x, y) => {
+    const item = state.items.find((candidate) => candidate.id === id);
+    if (item.x === x && item.y === y) return;
+    Object.assign(item, { x, y });
+    state.notice = null;
+    render();
+  },
+});
+
+// Читает три размера из формы; при ошибке показывает её и возвращает null.
+function readSizes(form, errorBox, min, max) {
+  const values = {};
+  let valid = true;
+  for (const key of SIZES) {
+    const value = Number(form.elements.namedItem(key).value);
+    const ok = Number.isInteger(value) && value >= min && value <= max;
+    form.elements.namedItem(key).setAttribute('aria-invalid', String(!ok));
+    valid &&= ok;
+    values[key] = value;
+  }
+  errorBox.dataset.min = valid ? '' : min;
+  errorBox.dataset.max = valid ? '' : max;
+  translateError(errorBox);
+  return valid ? values : null;
+}
+
+function translateError(box) {
+  const { min, max } = box.dataset;
+  box.textContent = min ? t('invalid', { min, max }) : '';
+}
+
+function fillEditForm() {
+  const item = selected();
+  if (!item) return;
+  for (const key of SIZES) {
+    editForm.elements.namedItem(key).value = item[key];
+    editForm.elements.namedItem(key).removeAttribute('aria-invalid');
+  }
+  $('#edit-error').dataset.min = '';
+  translateError($('#edit-error'));
+}
+
+function select(id) {
+  if (state.selectedId === id) return;
+  state.selectedId = id;
+  fillEditForm();
+  render();
+}
+
+// Переставляет предмет в свободное место или объясняет, почему не вышло.
+function place(item) {
+  const name = () => nameOf(item);
+  const spot = findPlace(item, state.room, othersFor(item));
+  const tooTall = item.height - state.room.height;
+  const moved = spot && (spot.x !== item.x || spot.y !== item.y || spot.rotated !== item.rotated);
+  if (spot) Object.assign(item, spot);
+
+  if (tooTall > 0) return { key: 'tooTall', params: { cm: tooTall }, name, bad: true };
+  if (!spot) return { key: 'noSpace', params: shortage(item, state.room, othersFor(item)), name, bad: true };
+  return { key: moved ? 'found' : 'already', params: {}, name, bad: false };
+}
+
+function renderList() {
+  const list = $('#items');
+  // Кнопки переиспользуются, чтобы не терять фокус клавиатуры.
+  while (list.children.length > state.items.length) list.lastElementChild.remove();
+  state.items.forEach((item, index) => {
+    if (!list.children[index]) {
+      const li = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => select(Number(button.dataset.id)));
+      li.append(button);
+      list.append(li);
+    }
+    const button = list.children[index].firstElementChild;
+    button.dataset.id = item.id;
+    button.textContent = `${nameOf(item)} — ${item.width} × ${item.length} × ${item.height} ${t('cm')}`;
+    button.classList.toggle('selected', item.id === state.selectedId);
+    button.classList.toggle('bad', validate(item, state.room, othersFor(item)).length > 0);
+  });
+  $('#empty').hidden = state.items.length > 0;
+  editForm.hidden = !selected();
+}
+
+function renderAlerts() {
+  const messages = state.items.flatMap((item) =>
+    validate(item, state.room, othersFor(item)).map((issue) =>
+      t(issue.type, { ...issue, name: nameOf(item), other: issue.other && nameOf(issue.other) })));
+
+  const list = $('#alerts');
+  // Не переписываем без изменений, чтобы экранный диктор не повторял одно и то же.
+  if (list.textContent !== messages.join('')) {
+    list.replaceChildren(...messages.map((message) => {
+      const li = document.createElement('li');
+      li.textContent = message;
+      return li;
+    }));
+  }
+
+  const notice = $('#notice');
+  const { notice: current } = state;
+  const text = catalogFailed
+    ? t('catalogError')
+    : current ? t(current.key, { ...current.params, name: current.name() }) : '';
+  if (notice.textContent !== text) notice.textContent = text;
+  notice.classList.toggle('bad', catalogFailed || Boolean(current?.bad));
+}
+
+function render() {
+  renderList();
+  renderAlerts();
+  plan.redraw();
+}
+
+function renderCatalog() {
+  const options = addForm.elements.type;
+  const current = options.value;
+  options.replaceChildren(...catalog.map((entry) => new Option(entry.name[lang], entry.id)));
+  if (current) options.value = current;
+}
+
+function fillSizesFromCatalog() {
+  const entry = catalog.find((candidate) => candidate.id === addForm.elements.type.value);
+  if (!entry) return;
+  for (const key of SIZES) addForm.elements.namedItem(key).value = entry[key];
+}
+
+function applyLang(next) {
+  setLang(next);
+  document.documentElement.lang = next;
+  document.title = t('title');
+  for (const element of document.querySelectorAll('[data-i18n]')) element.textContent = t(element.dataset.i18n);
+  for (const button of document.querySelectorAll('[data-lang]')) {
+    button.classList.toggle('active', button.dataset.lang === next);
+  }
+  document.querySelectorAll('.error').forEach(translateError);
+  renderCatalog();
+  render();
+}
+
+function rotateSelected() {
+  const item = selected();
+  if (!item) return;
+  Object.assign(item, rotate(item));
+  state.notice = null;
+  render();
+}
+
+function removeSelected() {
+  if (!selected()) return;
+  state.items = othersFor(selected());
+  state.selectedId = null;
+  state.notice = null;
+  render();
+}
+
+roomForm.addEventListener('submit', (event) => event.preventDefault());
+roomForm.addEventListener('input', () => {
+  const sizes = readSizes(roomForm, $('#room-error'), 50, 2000);
+  if (!sizes) return;
+  state.room = sizes;
+  state.notice = null;
+  render();
+});
+
+addForm.elements.type.addEventListener('change', fillSizesFromCatalog);
+addForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const type = catalog.find((entry) => entry.id === addForm.elements.type.value);
+  const sizes = readSizes(addForm, $('#add-error'), 1, 2000);
+  if (!type || !sizes) return;
+
+  const numbers = state.items.filter((item) => item.type.id === type.id).map((item) => item.number);
+  const item = { id: nextId++, type, number: Math.max(0, ...numbers) + 1, ...sizes, x: 0, y: 0, rotated: false };
+  state.items.push(item);
+  const result = place(item);
+  // О найденном месте при добавлении не сообщаем: это видно на плане.
+  state.notice = result.bad ? result : null;
+  state.selectedId = item.id;
+  fillEditForm();
+  render();
+});
+
+editForm.addEventListener('submit', (event) => event.preventDefault());
+editForm.addEventListener('input', () => {
+  const item = selected();
+  const sizes = item && readSizes(editForm, $('#edit-error'), 1, 2000);
+  if (!sizes) return;
+  Object.assign(item, sizes);
+  state.notice = null;
+  render();
+});
+
+$('#rotate').addEventListener('click', rotateSelected);
+$('#remove').addEventListener('click', removeSelected);
+$('#find').addEventListener('click', () => {
+  const item = selected();
+  if (!item) return;
+  state.notice = place(item);
+  render();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.target.closest('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
+  // event.code не зависит от раскладки: R работает и на русской.
+  if (event.code === 'KeyR') rotateSelected();
+  else if (event.code === 'Delete') removeSelected();
+});
+
+for (const button of document.querySelectorAll('[data-lang]')) {
+  button.addEventListener('click', () => applyLang(button.dataset.lang));
+}
+
+applyLang('ru');
+
+try {
+  const response = await fetch('/api/catalog');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  catalog = await response.json();
+  renderCatalog();
+  fillSizesFromCatalog();
+} catch (error) {
+  console.error(error);
+  catalogFailed = true;
+  render();
+}
