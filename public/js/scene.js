@@ -12,6 +12,8 @@ function parts(type, w, l, h) {
     .map(([u, v]) => [u, v, 0, size, size, top, 0.7]);
 
   switch (type) {
+    case 'coffee-table':
+    case 'bench':
     case 'desk':
     case 'dining-table': {
       const board = Math.min(5, h);
@@ -55,6 +57,74 @@ function parts(type, w, l, h) {
         ...shelves,
       ];
     }
+    case 'toilet':
+      return [
+        [w * 0.05, 0, h * 0.45, w * 0.9, l * 0.28, h * 0.55, 1], // бачок
+        [w * 0.25, l * 0.2, 0, w * 0.5, l * 0.45, h * 0.4, 0.9],
+        [w * 0.08, l * 0.28, h * 0.4, w * 0.84, l * 0.72, h * 0.12, 1.1],
+      ];
+    case 'bathtub': {
+      const rim = Math.min(8, w / 8, l / 8);
+      return [
+        [0, 0, 0, w, l, h * 0.35, 0.9],
+        [0, 0, h * 0.35, w, rim, h * 0.65, 1],
+        [0, l - rim, h * 0.35, w, rim, h * 0.65, 1],
+        [0, rim, h * 0.35, rim, l - rim * 2, h * 0.65, 1],
+        [w - rim, rim, h * 0.35, rim, l - rim * 2, h * 0.65, 1],
+      ];
+    }
+    case 'shower': {
+      const post = Math.min(4, w / 8, l / 8);
+      return [
+        [0, 0, 0, w, l, h * 0.08, 1],
+        [0, 0, h * 0.08, w, post, h * 0.92, 1.1], // задняя стенка
+        ...legs(h, post),
+        [0, l - post, h - post, w, post, post, 0.8],
+        [w / 2 - 6, post, h * 0.85, 12, Math.min(18, l / 3), 4, 0.5],
+      ];
+    }
+    case 'washbasin':
+      return [
+        [w * 0.3, l * 0.1, 0, w * 0.4, l * 0.5, h * 0.8, 0.9],
+        [0, 0, h * 0.8, w, l, h * 0.17, 1.1],
+        [w / 2 - 2, 0, h * 0.97, 4, l * 0.25, h * 0.03, 0.5],
+      ];
+    case 'stove':
+      return [
+        [0, 0, 0, w, l - 2, h * 0.96, 1],
+        ...[0.15, 0.6].flatMap((u) => [0.12, 0.58].map((v) => [w * u, l * v, h * 0.96, w * 0.25, l * 0.25, h * 0.04, 0.2])),
+        [w * 0.1, l - 2, h * 0.2, w * 0.8, 2, h * 0.5, 0.3], // дверца духовки
+      ];
+    case 'kitchen-sink':
+      return [
+        [0, 0, 0, w, l, h * 0.92, 1],
+        [w * 0.15, l * 0.2, h * 0.92, w * 0.55, l * 0.6, h * 0.02, 0.5],
+        [w * 0.42, 0, h * 0.92, 4, l * 0.2, h * 0.08, 0.4],
+      ];
+    case 'washer':
+      return [
+        [0, 0, 0, w, l - 2, h, 1],
+        [w * 0.2, l - 2, h * 0.2, w * 0.6, 2, h * 0.5, 0.35],
+        [w * 0.05, l - 2, h * 0.82, w * 0.9, 2, h * 0.12, 0.75],
+      ];
+    case 'fridge':
+      return [
+        [0, 0, 0, w, l - 3, h, 1],
+        [0, l - 3, h * 0.64, w, 1, 1, 0.4],
+        [w * 0.08, l - 3, h * 0.4, 3, 3, h * 0.18, 0.4],
+        [w * 0.08, l - 3, h * 0.7, 3, 3, h * 0.18, 0.4],
+      ];
+    case 'coat-rack':
+      return [
+        [0, 0, 0, w, l, 5, 0.8],
+        [w / 2 - 3, l / 2 - 3, 0, 6, 6, h, 1],
+        [0, l / 2 - 2, h * 0.88, w, 4, 4, 0.9],
+      ];
+    case 'kitchen-cabinet':
+    case 'tv-stand':
+    case 'shoe-cabinet':
+    case 'wall-cabinet':
+    case 'toy-box':
     case 'wardrobe':
     case 'dresser':
     case 'nightstand': {

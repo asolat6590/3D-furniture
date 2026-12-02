@@ -16,8 +16,28 @@ const COLORS = {
   wardrobe: [0.66, 0.48, 0.31], dresser: [0.72, 0.56, 0.38], nightstand: [0.72, 0.56, 0.38],
   desk: [0.60, 0.45, 0.32], 'dining-table': [0.55, 0.38, 0.26],
   chair: [0.76, 0.62, 0.34], bookcase: [0.58, 0.46, 0.36],
+  'tv-stand': [0.42, 0.34, 0.30], 'coffee-table': [0.64, 0.48, 0.32],
+  'kitchen-cabinet': [0.80, 0.72, 0.58], 'kitchen-sink': [0.80, 0.72, 0.58],
+  stove: [0.72, 0.73, 0.75], fridge: [0.82, 0.85, 0.88], washer: [0.85, 0.86, 0.88],
+  bathtub: [0.88, 0.92, 0.95], washbasin: [0.88, 0.92, 0.95], toilet: [0.90, 0.92, 0.94],
+  shower: [0.62, 0.76, 0.82], 'wall-cabinet': [0.68, 0.74, 0.72],
+  'shoe-cabinet': [0.62, 0.50, 0.38], 'coat-rack': [0.40, 0.32, 0.26],
+  bench: [0.68, 0.52, 0.34], 'toy-box': [0.86, 0.66, 0.30],
 };
 const BAD = [0.86, 0.24, 0.20];
+
+// Отделка по виду комнаты: цвет пола и оттенок стен.
+const FINISH = {
+  living: [[0.70, 0.60, 0.47], [1, 1, 1]],
+  bedroom: [[0.66, 0.54, 0.42], [0.98, 0.96, 1.03]],
+  kitchen: [[0.74, 0.70, 0.62], [1.04, 1.01, 0.92]],
+  bathroom: [[0.58, 0.68, 0.72], [0.91, 1.01, 1.07]],
+  toilet: [[0.60, 0.64, 0.66], [0.94, 1.02, 1.03]],
+  children: [[0.76, 0.62, 0.44], [1.04, 1.02, 0.88]],
+  office: [[0.52, 0.42, 0.33], [0.94, 0.98, 0.96]],
+  hallway: [[0.55, 0.50, 0.45], [1, 0.97, 0.94]],
+  balcony: [[0.62, 0.45, 0.34], [0.96, 0.96, 0.98]],
+};
 
 export const scaled = (color, k) => color.map((channel) => Math.min(1, channel * k));
 
@@ -70,10 +90,11 @@ export function createBuilder() {
 
 export const lampPosition = (room) => [room.width / 2, room.height - 28, room.length / 2];
 
-function addRoom(builder, room, windows) {
+function addRoom(builder, room, windows, roomType) {
+  const [floor, tint] = FINISH[roomType] ?? FINISH.living;
   const { quad, line, box } = builder;
   const { width: W, length: L, height: H } = room;
-  quad([0, 0, 0], [W, 0, 0], [W, 0, L], [0, 0, L], [0.70, 0.60, 0.47]); // пол
+  quad([0, 0, 0], [W, 0, 0], [W, 0, L], [0, 0, L], floor); // пол
   quad([0, H, 0], [W, H, 0], [W, H, L], [0, H, L], [0.96, 0.96, 0.95]); // потолок
 
   const paint = { top: [0.90, 0.88, 0.83], bottom: [0.88, 0.86, 0.81], left: [0.85, 0.83, 0.79], right: [0.83, 0.81, 0.77] };
@@ -84,7 +105,7 @@ function addRoom(builder, room, windows) {
     const holes = windows.filter((w) => w.wall === wall).map((w) => opening(w, room)).filter(Boolean);
     const at = (u, y) => wallPoint(wall, u, y, room);
     const rect = (u1, u2, y1, y2, color) => quad(at(u1, y1), at(u2, y1), at(u2, y2), at(u1, y2), color);
-    for (const p of wallPieces(wallLength(wall, room), H, holes)) rect(p.u1, p.u2, p.y1, p.y2, paint[wall]);
+    for (const p of wallPieces(wallLength(wall, room), H, holes)) rect(p.u1, p.u2, p.y1, p.y2, paint[wall].map((c, i) => Math.min(1, c * tint[i])));
 
     // Рама: бруски по краям проёма и переплёт крестом.
     for (const { u1, u2, y1, y2 } of holes) {
@@ -130,9 +151,9 @@ function addLamp(builder, room, on) {
   );
 }
 
-export function buildMesh({ room, items, badIds, windows }, { night, lamp }) {
+export function buildMesh({ room, items, badIds, windows, roomType }, { night, lamp }) {
   const builder = createBuilder();
-  addRoom(builder, room, windows);
+  addRoom(builder, room, windows, roomType);
   addLamp(builder, room, lamp);
   for (const item of items) {
     const base = badIds.has(item.id) ? BAD : COLORS[item.type.id] ?? [0.6, 0.6, 0.6];

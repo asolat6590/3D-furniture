@@ -1,4 +1,4 @@
-// Полноэкранный 3D-вид комнаты на чистом WebGL: обзор мышью, ходьба.
+// 3D-вид комнаты на чистом WebGL: обзор мышью, ходьба.
 import { buildMesh, lampPosition, STRIDE } from './mesh.js';
 import { MAX_WINDOWS, opening, wallPoint } from './openings.js';
 import { aimedItem, entryPitch, entryPoint, eyeHeight, walk } from './scene.js';
@@ -219,9 +219,9 @@ function createRenderer(canvas) {
   };
 }
 
-export function createView3d(root, { getScene, getText, onRotate, onClose }) {
+export function createView3d(root, { getScene, getText, onRotate }) {
   const canvas = root.querySelector('canvas');
-  const closeButton = root.querySelector('[data-close]');
+  const fullButton = root.querySelector('[data-full]');
   const status = root.querySelector('[data-status]');
   const dayButton = root.querySelector('[data-daytime]');
   const lampButton = root.querySelector('[data-lamp]');
@@ -233,9 +233,16 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   let look = null;
   let frame = 0;
   let last = 0;
-  let wentFullscreen = false;
+  let personHeight = 175;
+  let dirty = false; // сцена изменилась, перестроить перед кадром
 
   function tick(time) {
+    if (dirty) {
+      reload();
+      // Комната могла стать меньше: камера остаётся внутри.
+      Object.assign(camera, walk(camera, 0, 0, scene.room, scene.items));
+      camera.y = eyeHeight(personHeight, scene.room.height);
+    }
     const dt = Math.min((time - last) / 1000, 0.05);
     last = time;
     let forward = 0;
@@ -264,6 +271,7 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   }
 
   function reload() {
+    dirty = false;
     scene = getScene();
     renderer.load(scene, mode);
   }
@@ -272,6 +280,7 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   function labelButtons() {
     dayButton.textContent = getText(mode.night ? 'toDay' : 'toNight');
     lampButton.textContent = getText(mode.lamp ? 'lampOff' : 'lampOn');
+    fullButton.textContent = getText(isFull() ? 'exitFull' : 'full');
   }
 
   // Ночью лампа включается сама, днём гаснет; кнопкой лампы это можно изменить.
@@ -296,17 +305,24 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
     if (item) reload();
   }
 
-  function open(personHeight) {
-    root.hidden = false;
-    renderer ??= createRenderer(canvas);
-    root.querySelector('[data-unsupported]').hidden = Boolean(renderer);
-    // Настоящий полный экран, если браузер разрешает; иначе вид занимает всё окно.
-    root.requestFullscreen?.().then(() => { wentFullscreen = true; }).catch(() => {});
-    closeButton.focus();
-    if (!renderer) return;
+  const isFull = () => document.fullscreenElement === root || root.classList.contains('maximized');
 
-    status.textContent = '';
+  function toggleFull() {
+    if (isFull()) {
+      root.classList.remove('maximized');
+      if (document.fullscreenElement === root) document.exitFullscreen();
+    } else {
+      // Вид сразу растягивается на всё окно, а полный экран — если браузер разрешит:
+      // некоторые окна не отвечают на запрос ни согласием, ни отказом.
+      root.classList.add('maximized');
+      root.requestFullscreen?.().catch(() => {});
+    }
     labelButtons();
+    root.querySelector('canvas').focus();
+  }
+
+  // Ставит камеру у входа.
+  function enter() {
     reload();
     const { room, items } = scene;
     const start = entryPoint(room, items);
@@ -318,41 +334,78 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
       yaw: Math.atan2(room.width / 2 - start.x, start.z - room.length / 2),
       pitch: entryPitch(eye, Math.hypot(room.width / 2 - start.x, room.length / 2 - start.z)),
     };
+  }
+
+  function show() {
+    if (!root.hidden) return;
+    root.hidden = false;
+    renderer ??= createRenderer(canvas);
+    root.querySelector('[data-unsupported]').hidden = Boolean(renderer);
+    status.textContent = '';
+    labelButtons();
+    if (!renderer) return;
+    enter();
     pressed.clear();
     last = performance.now();
-    cancelAnimationFrame(frame);
     frame = requestAnimationFrame(tick);
   }
 
-  function close() {
+  function hide() {
     if (root.hidden) return;
     cancelAnimationFrame(frame);
     pressed.clear();
     look = null;
-    wentFullscreen = false;
+    camera = null;
     if (document.fullscreenElement === root) document.exitFullscreen();
+    root.classList.remove('maximized');
     root.hidden = true;
-    onClose();
   }
 
-  document.addEventListener('keydown', (event) => {
-    if (root.hidden) return;
-    if (event.code === 'Escape') close();
-    else if (event.code === 'KeyR' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) rotateAimed();
-    else if ((event.code === 'KeyN' || event.code === 'KeyL') && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
-      (event.code === 'KeyN' ? toggleDay : toggleLamp)();
-    } else if (event.code in MOVES && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  const update = () => { dirty = Boolean(camera); };
+
+  function setPersonHeight(value) {
+    personHeight = value;
+    update();
+  }
+
+  function relabel() {
+    status.textContent = '';
+    labelButtons();
+  }
+
+  // Клавиши действуют, пока вид открыт и фокус не в поле ввода.
+  // R при открытом плане поворачивает предмет под крестиком только с фокусом в 3D.
+  function handleKey(event) {
+    if (root.hidden || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (event.code === 'Escape' && root.classList.contains('maximized')) {
+      toggleFull();
+      return true;
+    }
+    if (event.target.closest('input, select, textarea')) return false;
+    const focused = root.contains(event.target) || isFull();
+    const planShown = root.parentElement.classList.contains('split');
+    if (event.code === 'KeyR') {
+      if (planShown && !focused) return false;
+      if (!event.repeat) rotateAimed();
+    } else if (event.code === 'KeyN') {
+      if (!event.repeat) toggleDay();
+    } else if (event.code === 'KeyL') {
+      if (!event.repeat) toggleLamp();
+    } else if (event.code in MOVES) {
       event.preventDefault();
       pressed.set(event.code, { move: MOVES[event.code], fast: event.shiftKey });
-    }
-  });
+    } else return false;
+    return true;
+  }
+
   document.addEventListener('keyup', (event) => pressed.delete(event.code));
   window.addEventListener('blur', () => pressed.clear());
-  // В полном экране Esc забирает браузер: закрываем вид по выходу из него.
+  // Выход из полного экрана по Esc сворачивает вид полностью.
   document.addEventListener('fullscreenchange', () => {
-    if (wentFullscreen && !document.fullscreenElement) close();
+    if (!document.fullscreenElement) root.classList.remove('maximized');
+    labelButtons();
   });
-  closeButton.addEventListener('click', close);
+  fullButton.addEventListener('click', toggleFull);
   dayButton.addEventListener('click', toggleDay);
   lampButton.addEventListener('click', toggleLamp);
   root.querySelector('[data-rotate]').addEventListener('click', rotateAimed);
@@ -369,6 +422,7 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   }
 
   canvas.addEventListener('pointerdown', (event) => {
+    canvas.focus({ preventScroll: true });
     look = { x: event.clientX, y: event.clientY };
     canvas.setPointerCapture(event.pointerId);
   });
@@ -383,5 +437,5 @@ export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   canvas.addEventListener('pointercancel', endLook);
   canvas.addEventListener('lostpointercapture', endLook);
 
-  return { open, close, isOpen: () => !root.hidden };
+  return { show, hide, update, setPersonHeight, relabel, handleKey };
 }

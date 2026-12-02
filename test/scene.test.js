@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { footprint } from '../public/js/geometry.js';
 import { aimedItem, BODY_RADIUS, entryPitch, entryPoint, eyeHeight, itemBoxes, walk } from '../public/js/scene.js';
 
@@ -64,4 +65,19 @@ test('под крестиком оказывается ближайший пре
   const camera = { x: 200, y: 160, z: 290, yaw: 0, pitch: 0 };
   assert.equal(aimedItem(camera, [far, near]), near);
   assert.equal(aimedItem({ ...camera, yaw: Math.PI }, [far, near]), null);
+});
+
+test('у каждого предмета каталога есть комнаты, а детали не выходят за габариты', async () => {
+  const catalog = JSON.parse(await readFile(new URL('../catalog.json', import.meta.url), 'utf8'));
+  const rooms = ['living', 'bedroom', 'kitchen', 'bathroom', 'toilet', 'children', 'office', 'hallway', 'balcony'];
+  for (const type of rooms) assert.ok(catalog.some((entry) => entry.rooms.includes(type)), type);
+  for (const entry of catalog) {
+    assert.ok(entry.rooms.every((type) => rooms.includes(type)), entry.id);
+    const piece = { ...entry, type: { id: entry.id }, x: 0, y: 0, rotated: false };
+    for (const b of itemBoxes(piece)) {
+      assert.ok(b.x >= -1e-9 && b.z >= -1e-9 && b.y >= -1e-9
+        && b.x + b.w <= entry.width + 1e-9 && b.z + b.d <= entry.length + 1e-9
+        && b.y + b.h <= entry.height + 1e-9, `${entry.id} ${JSON.stringify(b)}`);
+    }
+  }
 });

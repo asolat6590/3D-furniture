@@ -131,6 +131,18 @@ export function createPlan(canvas, { getScene, onSelect, onMove, onWindowMove })
       [x, y, w, band], [x + w - band, y, band, h], [x, y + h - band, w, band], [x, y, band, h],
     ][back]);
 
+    // Стрелка смотрит вперёд: от спинки к лицевой стороне.
+    const [fx, fy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][back];
+    const size = Math.max(4, Math.min(11, w / 5, h / 5));
+    const tipX = x + w / 2 + fx * (w / 2 - 3);
+    const tipY = y + h / 2 + fy * (h / 2 - 3);
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - fx * size - fy * size, tipY - fy * size + fx * size);
+    ctx.lineTo(tipX - fx * size + fy * size, tipY - fy * size - fx * size);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(x, y, w, h);

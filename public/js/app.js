@@ -16,6 +16,7 @@ const state = {
   room: { width: 400, length: 300, height: 270 },
   items: [],
   selectedId: null,
+  roomType: 'bedroom',
   windows: [{ id: 1, number: 1, wall: 'top', offset: 130, width: 140, height: 130, sill: 90 }],
   notice: null, // { key, params, itemId, bad } — переводится при отрисовке
 };
@@ -62,10 +63,10 @@ const plan = createPlan($('#plan'), {
   },
 });
 
-// Пока открыт 3D-вид, остальная страница недоступна для фокуса.
-const pageBlocks = document.querySelectorAll('body > header, body > main');
 const view3d = createView3d($('#view3d'), {
-  getScene: () => ({ room: state.room, items: state.items, badIds: badIds(), windows: state.windows }),
+  getScene: () => ({
+    room: state.room, roomType: state.roomType, items: state.items, badIds: badIds(), windows: state.windows,
+  }),
   getText: (key) => t(key),
   // Поворот из 3D меняет и план. Возвращает сообщение для 3D-вида.
   onRotate: (item) => {
@@ -75,22 +76,32 @@ const view3d = createView3d($('#view3d'), {
     rotateSelected();
     return [t('turned', { name: nameOf(item) }), ...issuesOf(item)].join(' ');
   },
-  onClose: () => {
-    pageBlocks.forEach((block) => { block.inert = false; });
-    $('#enter').focus();
-    plan.redraw();
-  },
 });
-$('#enter').addEventListener('click', () => {
+
+// Режим просмотра: 'plan', '3d' или 'split'.
+function setMode(mode) {
+  $('.view-plan').hidden = mode === '3d';
+  $('.views').classList.toggle('split', mode === 'split');
+  if (mode === 'plan') view3d.hide();
+  else view3d.show();
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+  plan.redraw();
+}
+
+for (const button of document.querySelectorAll('[data-mode]')) {
+  button.addEventListener('click', () => setMode(button.dataset.mode));
+}
+
+$('#person').addEventListener('input', () => {
   const input = $('#person');
   const height = Number(input.value);
   const valid = Number.isInteger(height) && height >= 80 && height <= 230;
   input.setAttribute('aria-invalid', String(!valid));
   Object.assign($('#person-error').dataset, valid ? { min: '', max: '' } : { min: 80, max: 230 });
   translateError($('#person-error'));
-  if (!valid) return;
-  pageBlocks.forEach((block) => { block.inert = true; });
-  view3d.open(height);
+  if (valid) view3d.setPersonHeight(height);
 });
 
 const windowName = (win) => t('window', { number: win.number });
@@ -285,13 +296,23 @@ function render() {
   renderList();
   renderAlerts();
   plan.redraw();
+  view3d.update();
 }
 
+const ROOM_TYPES = ['living', 'bedroom', 'kitchen', 'bathroom', 'toilet', 'children', 'office', 'hallway', 'balcony'];
+
+function renderRoomTypes() {
+  roomForm.elements.type.replaceChildren(...ROOM_TYPES.map((type) => new Option(t(type), type)));
+  roomForm.elements.type.value = state.roomType;
+}
+
+// В списке только мебель, подходящая выбранной комнате.
 function renderCatalog() {
   const options = addForm.elements.type;
   const current = options.value;
-  options.replaceChildren(...catalog.map((entry) => new Option(entry.name[lang], entry.id)));
-  if (current) options.value = current;
+  const suitable = catalog.filter((entry) => entry.rooms.includes(state.roomType));
+  options.replaceChildren(...suitable.map((entry) => new Option(entry.name[lang], entry.id)));
+  if (suitable.some((entry) => entry.id === current)) options.value = current;
 }
 
 function fillSizesFromCatalog() {
@@ -309,8 +330,13 @@ function applyLang(next) {
     button.classList.toggle('active', button.dataset.lang === next);
   }
   document.querySelectorAll('.error').forEach(translateError);
+  for (const group of document.querySelectorAll('[data-i18n-label]')) {
+    group.setAttribute('aria-label', t(group.dataset.i18nLabel));
+  }
+  renderRoomTypes();
   renderCatalog();
   renderWindows();
+  view3d.relabel();
   render();
 }
 
@@ -331,7 +357,14 @@ function removeSelected() {
 }
 
 roomForm.addEventListener('submit', (event) => event.preventDefault());
-roomForm.addEventListener('input', () => {
+roomForm.elements.type.addEventListener('change', () => {
+  state.roomType = roomForm.elements.type.value;
+  renderCatalog();
+  fillSizesFromCatalog();
+  render();
+});
+roomForm.addEventListener('input', (event) => {
+  if (event.target.name === 'type') return;
   const sizes = readSizes(roomForm, $('#room-error'), 50, 2000);
   if (!sizes) return;
   state.room = sizes;
@@ -377,7 +410,8 @@ $('#find').addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (view3d.isOpen() || event.target.closest('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (view3d.handleKey(event)) return;
+  if (event.target.closest('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
   // event.code не зависит от раскладки: R работает и на русской.
   if (event.code === 'KeyR') rotateSelected();
   else if (event.code === 'Delete') removeSelected();
@@ -388,6 +422,7 @@ for (const button of document.querySelectorAll('[data-lang]')) {
 }
 
 applyLang('ru');
+setMode('plan');
 
 try {
   const response = await fetch('/api/catalog');

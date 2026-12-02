@@ -20,6 +20,7 @@
     <aside>
       <form id="room-form" novalidate>
         <h2 data-i18n="room"></h2>
+        <label><span data-i18n="roomType"></span><select name="type"></select></label>
         <div class="sizes">
           <label><span data-i18n="width"></span><input name="width" type="number" min="50" max="2000" step="1" value="400"></label>
           <label><span data-i18n="length"></span><input name="length" type="number" min="50" max="2000" step="1" value="300"></label>
@@ -68,43 +69,53 @@
     </aside>
 
     <section class="plan">
-      <div class="enter-row">
+      <div class="toolbar">
+        <div class="modes" role="group" data-i18n-label="viewMode">
+          <button type="button" data-mode="plan" data-i18n="modePlan"></button>
+          <button type="button" data-mode="3d">3D</button>
+          <button type="button" data-mode="split" data-i18n="modeSplit"></button>
+        </div>
         <label><span data-i18n="personHeight"></span><input id="person" type="number" min="80" max="230" step="1" value="175"></label>
-        <button type="button" id="enter" class="primary" data-i18n="enter"></button>
       </div>
       <p class="error" id="person-error" role="alert"></p>
-      <div id="plan-box">
-        <canvas id="plan"></canvas>
+
+      <div class="views">
+        <div class="view-plan">
+          <div id="plan-box">
+            <canvas id="plan"></canvas>
+          </div>
+          <p class="hint" data-i18n="hint"></p>
+        </div>
+
+        <div id="view3d" hidden>
+          <canvas tabindex="0"></canvas>
+          <p class="overlay-hint" data-i18n="hint3d"></p>
+          <p class="overlay-error" data-unsupported data-i18n="noWebgl" hidden></p>
+          <div class="top-actions">
+            <button type="button" data-daytime></button>
+            <button type="button" data-lamp></button>
+            <button type="button" data-full></button>
+          </div>
+          <span class="crosshair" aria-hidden="true">+</span>
+          <div class="turn">
+            <p data-status role="status"></p>
+            <button type="button" data-rotate data-i18n="rotate"></button>
+          </div>
+          <div class="pad">
+            <button type="button" data-move="ArrowLeft">⟲</button>
+            <button type="button" data-move="KeyW">▲</button>
+            <button type="button" data-move="ArrowRight">⟳</button>
+            <button type="button" data-move="KeyA">◀</button>
+            <button type="button" data-move="KeyS">▼</button>
+            <button type="button" data-move="KeyD">▶</button>
+          </div>
+        </div>
       </div>
-      <p class="hint" data-i18n="hint"></p>
+
       <p id="notice" role="status"></p>
       <ul id="alerts" aria-live="polite"></ul>
     </section>
   </main>
-
-  <div id="view3d" role="dialog" aria-modal="true" hidden>
-    <canvas></canvas>
-    <p class="overlay-hint" data-i18n="hint3d"></p>
-    <p class="overlay-error" data-unsupported data-i18n="noWebgl" hidden></p>
-    <div class="top-actions">
-      <button type="button" data-daytime></button>
-      <button type="button" data-lamp></button>
-      <button type="button" data-close data-i18n="exit"></button>
-    </div>
-    <span class="crosshair" aria-hidden="true">+</span>
-    <div class="turn">
-      <p data-status role="status"></p>
-      <button type="button" data-rotate data-i18n="rotate"></button>
-    </div>
-    <div class="pad">
-      <button type="button" data-move="ArrowLeft">⟲</button>
-      <button type="button" data-move="KeyW">▲</button>
-      <button type="button" data-move="ArrowRight">⟳</button>
-      <button type="button" data-move="KeyA">◀</button>
-      <button type="button" data-move="KeyS">▼</button>
-      <button type="button" data-move="KeyD">▶</button>
-    </div>
-  </div>
 
   <script type="module" src="js/app.js"></script>
 </body>
