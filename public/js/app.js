@@ -2,6 +2,7 @@
 import { findPlace, rotate, shortage, validate } from './geometry.js';
 import { lang, setLang, t } from './i18n.js';
 import { createPlan } from './plan.js';
+import { createView3d } from './view3d.js';
 
 const $ = (selector) => document.querySelector(selector);
 const roomForm = $('#room-form');
@@ -29,12 +30,14 @@ function nameOf(item) {
   return item.number > 1 ? `${name} ${item.number}` : name;
 }
 
+const badIds = () => new Set(state.items.filter((i) => validate(i, state.room, othersFor(i)).length).map((i) => i.id));
+
 const plan = createPlan($('#plan'), {
   getScene: () => ({
     room: state.room,
     items: state.items,
     selectedId: state.selectedId,
-    badIds: new Set(state.items.filter((i) => validate(i, state.room, othersFor(i)).length).map((i) => i.id)),
+    badIds: badIds(),
     label: nameOf,
     unit: t('cm'),
   }),
@@ -46,6 +49,20 @@ const plan = createPlan($('#plan'), {
     state.notice = null;
     render();
   },
+});
+
+// Пока открыт 3D-вид, остальная страница недоступна для фокуса.
+const pageBlocks = document.querySelectorAll('body > header, body > main');
+const view3d = createView3d($('#view3d'), {
+  onClose: () => {
+    pageBlocks.forEach((block) => { block.inert = false; });
+    $('#enter').focus();
+    plan.redraw();
+  },
+});
+$('#enter').addEventListener('click', () => {
+  pageBlocks.forEach((block) => { block.inert = true; });
+  view3d.open(state.room, state.items, badIds());
 });
 
 // Читает три размера из формы; при ошибке показывает её и возвращает null.
@@ -243,7 +260,7 @@ $('#find').addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.target.closest('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (view3d.isOpen() || event.target.closest('input, select, textarea') || event.ctrlKey || event.metaKey || event.altKey) return;
   // event.code не зависит от раскладки: R работает и на русской.
   if (event.code === 'KeyR') rotateSelected();
   else if (event.code === 'Delete') removeSelected();

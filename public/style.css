@@ -82,3 +82,31 @@ button.primary, .lang button.active { background: #2f5d50; border-color: #2f5d50
   main { grid-template-columns: minmax(0, 1fr); }
   .plan { order: -1; }
 }
+
+#view3d { position: fixed; inset: 0; z-index: 10; background: #1f2123; }
+#view3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#view3d canvas:active { cursor: grabbing; }
+#view3d .close { position: absolute; top: 12px; right: 12px; }
+.overlay-hint, .overlay-error {
+  position: absolute;
+  left: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+.overlay-hint { top: 12px; max-width: calc(100% - 200px); }
+.overlay-error { top: 45%; right: 12px; text-align: center; }
+.pad {
+  position: absolute;
+  bottom: 16px;
+  right: 16px;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  gap: 6px;
+}
+.pad button { height: 48px; touch-action: none; user-select: none; opacity: 0.85; }
+
+/* Без полосы прокрутки страницы поверх 3D-вида. */
+html:has(#view3d:not([hidden])) { overflow: hidden; }
