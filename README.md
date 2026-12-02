@@ -25,4 +25,6 @@ npm test
 - `public/js/geometry.js` — проверки, поворот, поиск места.
 - `public/js/plan.js` — Canvas и перетаскивание.
 - `public/js/scene.js`, `view3d.js` — 3D-вид на WebGL: формы мебели и ходьба по комнате.
+- `public/js/openings.js` — окна и проёмы в стенах.
+- `public/js/mesh.js`, `landscape.js` — вершины комнаты, мебели и пейзажа.
 - `public/js/app.js`, `i18n.js` — интерфейс RU/EN.

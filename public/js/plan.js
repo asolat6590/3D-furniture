@@ -1,9 +1,10 @@
 // Отрисовка плана на Canvas и перетаскивание мебели.
 import { footprint } from './geometry.js';
+import { opening, wallLength, wallPoint } from './openings.js';
 
 const MARGIN = 40; // поле вокруг комнаты, px
 
-export function createPlan(canvas, { getScene, onSelect, onMove }) {
+export function createPlan(canvas, { getScene, onSelect, onMove, onWindowMove }) {
   const ctx = canvas.getContext('2d');
   let view = { scale: 1, left: 0, top: 0 };
   let drag = null;
@@ -47,6 +48,8 @@ export function createPlan(canvas, { getScene, onSelect, onMove }) {
     ctx.lineWidth = 3;
     ctx.strokeRect(view.left, view.top, roomW, roomH);
 
+    drawWindows();
+
     ctx.fillStyle = '#333';
     ctx.font = '13px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -57,6 +60,54 @@ export function createPlan(canvas, { getScene, onSelect, onMove }) {
     ctx.rotate(-Math.PI / 2);
     ctx.fillText(`${room.length} ${unit}`, 0, 0);
     ctx.restore();
+  }
+
+  function drawWindows() {
+    const { room, windows, badWindowIds } = getScene();
+    for (const win of windows) {
+      const hole = opening(win, room);
+      if (!hole) continue;
+      const [a, b] = [hole.u1, hole.u2].map((u) => {
+        const [x, , z] = wallPoint(win.wall, u, 0, room);
+        return [view.left + x * view.scale, view.top + z * view.scale];
+      });
+      for (const [color, width] of [[badWindowIds.has(win.id) ? '#b3261e' : '#3b82c4', 8], ['#dff1ff', 2]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(...a);
+        ctx.lineTo(...b);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Окно под указателем: полоса в 7 px вдоль его стены.
+  function windowAt(point) {
+    const { room, windows } = getScene();
+    const reach = 7 / view.scale;
+    return windows.findLast((win) => {
+      const horizontal = win.wall === 'top' || win.wall === 'bottom';
+      const u = horizontal ? point.x : point.y;
+      const [x, , z] = wallPoint(win.wall, 0, 0, room);
+      const distance = Math.abs(horizontal ? point.y - z : point.x - x);
+      return distance <= reach && u >= win.offset && u <= win.offset + win.width;
+    });
+  }
+
+  // Переносит окно на ближайшую к указателю стену.
+  function dragWindow(point) {
+    const { room, windows } = getScene();
+    const win = windows.find((candidate) => candidate.id === drag.windowId);
+    if (!win) return;
+    const distances = {
+      top: Math.abs(point.y), bottom: Math.abs(point.y - room.length),
+      left: Math.abs(point.x), right: Math.abs(point.x - room.width),
+    };
+    const wall = Object.keys(distances).reduce((a, b) => (distances[b] < distances[a] ? b : a));
+    const u = wall === 'top' || wall === 'bottom' ? point.x : point.y;
+    const offset = Math.round(Math.min(u - win.width / 2, wallLength(wall, room) - win.width));
+    onWindowMove(win.id, wall, Math.max(0, offset));
   }
 
   function drawItem(item, selected, bad, name) {
@@ -115,6 +166,12 @@ export function createPlan(canvas, { getScene, onSelect, onMove }) {
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return;
     const point = toRoom(event);
+    const win = windowAt(point);
+    if (win) {
+      drag = { windowId: win.id };
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
     const item = itemAt(point);
     onSelect(item ? item.id : null);
     if (!item) return;
@@ -125,10 +182,14 @@ export function createPlan(canvas, { getScene, onSelect, onMove }) {
   canvas.addEventListener('pointermove', (event) => {
     const point = toRoom(event);
     if (!drag) {
-      canvas.style.cursor = itemAt(point) ? 'grab' : 'default';
+      canvas.style.cursor = windowAt(point) || itemAt(point) ? 'grab' : 'default';
       return;
     }
     canvas.style.cursor = 'grabbing';
+    if (drag.windowId) {
+      dragWindow(point);
+      return;
+    }
     const { room, items } = getScene();
     const item = items.find((candidate) => candidate.id === drag.id);
     if (!item) return;

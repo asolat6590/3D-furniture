@@ -86,7 +86,7 @@ button.primary, .lang button.active { background: #2f5d50; border-color: #2f5d50
 #view3d { position: fixed; inset: 0; z-index: 10; background: #1f2123; }
 #view3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #view3d canvas:active { cursor: grabbing; }
-#view3d .close { position: absolute; top: 12px; right: 12px; }
+.top-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
 .overlay-hint, .overlay-error {
   position: absolute;
   left: 12px;
@@ -96,7 +96,7 @@ button.primary, .lang button.active { background: #2f5d50; border-color: #2f5d50
   background: rgba(0, 0, 0, 0.6);
   color: #fff;
 }
-.overlay-hint { top: 12px; max-width: calc(100% - 200px); }
+.overlay-hint { top: 56px; max-width: calc(100% - 24px); }
 .overlay-error { top: 45%; right: 12px; text-align: center; }
 .pad {
   position: absolute;
@@ -126,3 +126,7 @@ html:has(#view3d:not([hidden])) { overflow: hidden; }
 .turn { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 210px); }
 .turn p { margin: 0 0 6px; padding: 6px 10px; border-radius: 5px; background: rgba(0, 0, 0, 0.6); color: #fff; }
 .turn p:empty { display: none; }
+
+#windows { list-style: none; margin: 0 0 8px; padding: 0; }
+#windows li { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #ddd; }
+#windows .sizes { grid-template-columns: repeat(2, 1fr); }

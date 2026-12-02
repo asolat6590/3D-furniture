@@ -1,6 +1,7 @@
 // Состояние страницы и связка интерфейса с планом.
 import { findPlace, rotate, shortage, validate } from './geometry.js';
 import { lang, setLang, t } from './i18n.js';
+import { MAX_WINDOWS, WALLS, wallLength, windowIssues } from './openings.js';
 import { createPlan } from './plan.js';
 import { createView3d } from './view3d.js';
 
@@ -15,6 +16,7 @@ const state = {
   room: { width: 400, length: 300, height: 270 },
   items: [],
   selectedId: null,
+  windows: [{ id: 1, number: 1, wall: 'top', offset: 130, width: 140, height: 130, sill: 90 }],
   notice: null, // { key, params, itemId, bad } — переводится при отрисовке
 };
 let catalog = [];
@@ -36,12 +38,21 @@ const plan = createPlan($('#plan'), {
   getScene: () => ({
     room: state.room,
     items: state.items,
+    windows: state.windows,
+    badWindowIds: new Set(state.windows.filter((w) => issuesOfWindow(w).length).map((w) => w.id)),
     selectedId: state.selectedId,
     badIds: badIds(),
     label: nameOf,
     unit: t('cm'),
   }),
   onSelect: (id) => select(id),
+  onWindowMove: (id, wall, offset) => {
+    const win = state.windows.find((candidate) => candidate.id === id);
+    if (win.wall === wall && win.offset === offset) return;
+    Object.assign(win, { wall, offset });
+    fillWindows();
+    render();
+  },
   onMove: (id, x, y) => {
     const item = state.items.find((candidate) => candidate.id === id);
     if (item.x === x && item.y === y) return;
@@ -54,7 +65,8 @@ const plan = createPlan($('#plan'), {
 // Пока открыт 3D-вид, остальная страница недоступна для фокуса.
 const pageBlocks = document.querySelectorAll('body > header, body > main');
 const view3d = createView3d($('#view3d'), {
-  getScene: () => ({ room: state.room, items: state.items, badIds: badIds() }),
+  getScene: () => ({ room: state.room, items: state.items, badIds: badIds(), windows: state.windows }),
+  getText: (key) => t(key),
   // Поворот из 3D меняет и план. Возвращает сообщение для 3D-вида.
   onRotate: (item) => {
     if (!item) return t('aim');
@@ -79,6 +91,89 @@ $('#enter').addEventListener('click', () => {
   if (!valid) return;
   pageBlocks.forEach((block) => { block.inert = true; });
   view3d.open(height);
+});
+
+const windowName = (win) => t('window', { number: win.number });
+const issuesOfWindow = (win) => windowIssues(win, state.room, state.windows.filter((o) => o !== win));
+
+const WINDOW_FIELDS = [
+  ['offset', 'offset', 0], ['width', 'width', 20], ['height', 'height', 20], ['sill', 'sill', 0],
+];
+
+// Строки списка окон создаются заново при добавлении, удалении и смене языка.
+function renderWindows() {
+  const element = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+  const label = (text, control) => element('label', {}, element('span', { textContent: text }), control);
+
+  $('#windows').replaceChildren(...state.windows.map((win) => {
+    const wall = element('select', { name: 'wall' }, ...WALLS.map((side) => new Option(t(side), side)));
+    wall.addEventListener('change', () => {
+      win.wall = wall.value;
+      win.offset = Math.max(0, Math.min(win.offset, wallLength(win.wall, state.room) - win.width));
+      fillWindows();
+      render();
+    });
+    const inputs = WINDOW_FIELDS.map(([key, text, min]) => {
+      const input = element('input', { name: key, type: 'number', min, max: 2000, step: 1 });
+      input.addEventListener('input', () => {
+        const value = Number(input.value);
+        const ok = input.value !== '' && Number.isInteger(value) && value >= min && value <= 2000;
+        input.setAttribute('aria-invalid', String(!ok));
+        if (!ok) return;
+        win[key] = value;
+        render();
+      });
+      return label(t(text), input);
+    });
+    const remove = element('button', { type: 'button', textContent: t('removeWindow') });
+    remove.addEventListener('click', () => {
+      state.windows = state.windows.filter((other) => other !== win);
+      renderWindows();
+      render();
+    });
+    const row = element('li', {},
+      element('strong', { textContent: windowName(win) }),
+      label(t('wallName'), wall),
+      element('div', { className: 'sizes' }, ...inputs),
+      remove);
+    row.dataset.id = win.id;
+    return row;
+  }));
+  $('#add-window').disabled = state.windows.length >= MAX_WINDOWS;
+  fillWindows();
+}
+
+function fillWindows() {
+  for (const row of $('#windows').children) {
+    const win = state.windows.find((candidate) => candidate.id === Number(row.dataset.id));
+    for (const control of row.querySelectorAll('input, select')) {
+      control.value = win[control.name];
+      control.removeAttribute('aria-invalid');
+    }
+  }
+}
+
+$('#add-window').addEventListener('click', () => {
+  if (state.windows.length >= MAX_WINDOWS) return;
+  const number = Math.max(0, ...state.windows.map((w) => w.number)) + 1;
+  // Новое окно ставится на свободную стену, чтобы не накладываться на другие.
+  const wall = WALLS.find((side) => state.windows.every((w) => w.wall !== side)) ?? WALLS[state.windows.length % WALLS.length];
+  const width = Math.min(120, wallLength(wall, state.room));
+  state.windows.push({
+    id: Math.max(0, ...state.windows.map((w) => w.id)) + 1,
+    number,
+    wall,
+    width,
+    offset: Math.round((wallLength(wall, state.room) - width) / 2),
+    height: Math.min(130, state.room.height),
+    sill: Math.max(0, Math.min(90, state.room.height - 130)),
+  });
+  renderWindows();
+  render();
 });
 
 // Читает три размера из формы; при ошибке показывает её и возвращает null.
@@ -161,7 +256,11 @@ const issuesOf = (item) => validate(item, state.room, othersFor(item)).map((issu
   t(issue.type, { ...issue, name: nameOf(item), other: issue.other && nameOf(issue.other) }));
 
 function renderAlerts() {
-  const messages = state.items.flatMap(issuesOf);
+  const messages = [
+    ...state.items.flatMap(issuesOf),
+    ...state.windows.flatMap((win) =>
+      issuesOfWindow(win).map((issue) => t(issue.type, { ...issue, name: windowName(win) }))),
+  ];
 
   const list = $('#alerts');
   // Не переписываем без изменений, чтобы экранный диктор не повторял одно и то же.
@@ -211,6 +310,7 @@ function applyLang(next) {
   }
   document.querySelectorAll('.error').forEach(translateError);
   renderCatalog();
+  renderWindows();
   render();
 }
 

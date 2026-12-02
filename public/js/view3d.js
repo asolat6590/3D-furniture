@@ -1,28 +1,102 @@
 // Полноэкранный 3D-вид комнаты на чистом WebGL: обзор мышью, ходьба.
-import { aimedItem, entryPitch, entryPoint, eyeHeight, itemBoxes, walk } from './scene.js';
+import { buildMesh, lampPosition, STRIDE } from './mesh.js';
+import { MAX_WINDOWS, opening, wallPoint } from './openings.js';
+import { aimedItem, entryPitch, entryPoint, eyeHeight, walk } from './scene.js';
 
 const SPEED = 150; // см/с, с Shift вдвое быстрее
 const TURN = 1.8; // рад/с
 
-const COLORS = {
-  'bed-double': [0.45, 0.58, 0.76], 'bed-single': [0.45, 0.58, 0.76],
-  sofa: [0.40, 0.58, 0.50], armchair: [0.74, 0.52, 0.40],
-  wardrobe: [0.66, 0.48, 0.31], dresser: [0.72, 0.56, 0.38], nightstand: [0.72, 0.56, 0.38],
-  desk: [0.60, 0.45, 0.32], 'dining-table': [0.55, 0.38, 0.26],
-  chair: [0.76, 0.62, 0.34], bookcase: [0.58, 0.46, 0.36],
-};
-const BAD = [0.86, 0.24, 0.20];
-
 const VERTEX = `
 attribute vec3 position;
 attribute vec3 color;
+attribute vec3 normal;
+attribute float kind;
 uniform mat4 matrix;
 varying vec3 shade;
-void main() { shade = color; gl_Position = matrix * vec4(position, 1.0); }`;
+varying vec3 face;
+varying vec3 point;
+varying float type;
+void main() {
+  shade = color;
+  face = normal;
+  point = position;
+  type = kind;
+  gl_Position = matrix * vec4(position, 1.0);
+}`;
+
+// Теней нет: свет зависит только от направления грани и расстояния до источника.
 const FRAGMENT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec3 shade;
-void main() { gl_FragColor = vec4(shade, 1.0); }`;
+varying vec3 face;
+varying vec3 point;
+varying float type;
+uniform vec3 eye;
+uniform float night;
+uniform float lampOn;
+uniform vec3 lamp;
+uniform vec3 windowAt[${MAX_WINDOWS}];
+uniform vec3 windowDir[${MAX_WINDOWS}];
+uniform float windowPower[${MAX_WINDOWS}];
+
+void main() {
+  if (type > 1.5) { gl_FragColor = vec4(shade, 1.0); return; }
+
+  bool flat_ = dot(face, face) < 0.5; // линия
+  vec3 n = flat_ ? vec3(0.0) : normalize(face);
+  if (dot(n, eye - point) < 0.0) n = -n; // освещаем видимую сторону
+
+  if (type > 0.5) {
+    float sun = flat_ ? 0.4 : max(dot(n, normalize(vec3(0.4, 0.8, 0.3))), 0.0);
+    vec3 light = mix(vec3(0.50) + vec3(0.62, 0.58, 0.48) * sun,
+                     vec3(0.07, 0.09, 0.17) + vec3(0.08, 0.10, 0.18) * sun, night);
+    gl_FragColor = vec4(shade * light, 1.0);
+    return;
+  }
+
+  // Общий свет, чуть разный для граней, чтобы форма читалась.
+  float form = flat_ ? 1.0 : 0.9 + 0.1 * n.y + 0.07 * n.x + 0.04 * n.z;
+  vec3 light = mix(vec3(0.55), vec3(0.08, 0.09, 0.14), night) * form;
+
+  vec3 daylight = mix(vec3(1.0, 0.97, 0.90), vec3(0.16, 0.22, 0.42), night);
+  for (int i = 0; i < ${MAX_WINDOWS}; i++) {
+    vec3 to = windowAt[i] - point;
+    float d = length(to) + 0.001;
+    vec3 l = to / d;
+    float into = 0.3 + 0.7 * max(dot(-l, windowDir[i]), 0.0);
+    float facing = flat_ ? 0.5 : 0.25 + 0.75 * max(dot(n, l), 0.0);
+    light += daylight * windowPower[i] * into * facing / (1.0 + d * d / 60000.0);
+  }
+
+  vec3 toLamp = lamp - point;
+  float far = length(toLamp) + 0.001;
+  float facing = flat_ ? 0.5 : 0.25 + 0.75 * max(dot(n, toLamp / far), 0.0);
+  light += lampOn * vec3(1.0, 0.82, 0.55) * 0.95 * facing / (1.0 + far * far / 60000.0);
+
+  gl_FragColor = vec4(shade * min(light, vec3(1.15)), 1.0);
+}`;
+
+// Свет из окон для шейдера: центры проёмов, направление внутрь и сила по площади.
+function windowLights(room, windows) {
+  const inward = { top: [0, 0, 1], bottom: [0, 0, -1], left: [1, 0, 0], right: [-1, 0, 0] };
+  const at = new Float32Array(MAX_WINDOWS * 3);
+  const dir = new Float32Array(MAX_WINDOWS * 3);
+  const power = new Float32Array(MAX_WINDOWS);
+  windows.slice(0, MAX_WINDOWS).forEach((win, i) => {
+    const hole = opening(win, room);
+    if (!hole) return;
+    const center = wallPoint(win.wall, (hole.u1 + hole.u2) / 2, (hole.y1 + hole.y2) / 2, room);
+    // Источник чуть внутри комнаты, чтобы свет ложился и на соседнюю часть стены.
+    at.set(center.map((value, axis) => value + inward[win.wall][axis] * 20), i * 3);
+    dir.set(inward[win.wall], i * 3);
+    power[i] = Math.min(1.1, ((hole.u2 - hole.u1) * (hole.y2 - hole.y1)) / 14000);
+  });
+  return { at, dir, power };
+}
 
 // Клавиши и кнопки: [вперёд, вбок, поворот]. event.code не зависит от раскладки.
 const MOVES = {
@@ -64,64 +138,6 @@ function cameraMatrix({ x, y, z, yaw, pitch }, aspect) {
   return multiply(projection, multiply(tilt, multiply(turn, shift)));
 }
 
-// Вершины сцены: треугольники и линии, по 6 чисел (позиция и цвет).
-function buildMesh(room, items, badIds) {
-  const triangles = [];
-  const lines = [];
-  const quad = (a, b, c, d, color) => {
-    for (const point of [a, b, c, a, c, d]) triangles.push(...point, ...color);
-  };
-  const line = (a, b, color) => lines.push(...a, ...color, ...b, ...color);
-  const scaled = (color, k) => color.map((channel) => Math.min(1, channel * k));
-
-  const { width: W, length: L, height: H } = room;
-  quad([0, 0, 0], [W, 0, 0], [W, 0, L], [0, 0, L], [0.70, 0.60, 0.47]); // пол
-  quad([0, H, 0], [W, H, 0], [W, H, L], [0, H, L], [0.96, 0.96, 0.95]); // потолок
-  quad([0, 0, 0], [W, 0, 0], [W, H, 0], [0, H, 0], [0.90, 0.88, 0.83]);
-  quad([0, 0, L], [W, 0, L], [W, H, L], [0, H, L], [0.86, 0.84, 0.79]);
-  quad([0, 0, 0], [0, 0, L], [0, H, L], [0, H, 0], [0.81, 0.79, 0.75]);
-  quad([W, 0, 0], [W, 0, L], [W, H, L], [W, H, 0], [0.77, 0.75, 0.71]);
-
-  const seam = [0.58, 0.49, 0.38];
-  for (let x = 50; x < W; x += 50) line([x, 0.3, 0], [x, 0.3, L], seam);
-  for (let z = 50; z < L; z += 50) line([0, 0.3, z], [W, 0.3, z], seam);
-
-  const edge = [0.42, 0.40, 0.37];
-  for (const y of [0.5, H - 0.5]) {
-    line([0, y, 0], [W, y, 0], edge);
-    line([W, y, 0], [W, y, L], edge);
-    line([W, y, L], [0, y, L], edge);
-    line([0, y, L], [0, y, 0], edge);
-  }
-  for (const [x, z] of [[0, 0], [W, 0], [W, L], [0, L]]) line([x, 0, z], [x, H, z], edge);
-
-  for (const item of items) {
-    const base = badIds.has(item.id) ? BAD : COLORS[item.type.id] ?? [0.6, 0.6, 0.6];
-    for (const box of itemBoxes(item)) {
-      const color = scaled(base, box.tone);
-      const [x1, y1, z1] = [box.x, box.y, box.z];
-      const [x2, y2, z2] = [x1 + box.w, y1 + box.h, z1 + box.d];
-      const p = [
-        [x1, y1, z1], [x2, y1, z1], [x2, y1, z2], [x1, y1, z2],
-        [x1, y2, z1], [x2, y2, z1], [x2, y2, z2], [x1, y2, z2],
-      ];
-      // Разная яркость граней вместо расчёта освещения.
-      const faces = [
-        [[4, 5, 6, 7], 1.08], [[0, 1, 2, 3], 0.5], [[0, 1, 5, 4], 0.86],
-        [[3, 2, 6, 7], 0.96], [[0, 3, 7, 4], 0.74], [[1, 2, 6, 5], 0.8],
-      ];
-      for (const [corners, light] of faces) quad(...corners.map((i) => p[i]), scaled(color, light));
-      const dark = scaled(color, 0.45);
-      for (let i = 0; i < 4; i++) {
-        line(p[i], p[(i + 1) % 4], dark);
-        line(p[i + 4], p[((i + 1) % 4) + 4], dark);
-        line(p[i], p[i + 4], dark);
-      }
-    }
-  }
-  return { triangles: new Float32Array(triangles), lines: new Float32Array(lines) };
-}
-
 function createRenderer(canvas) {
   const gl = canvas.getContext('webgl', { antialias: true });
   if (!gl) return null;
@@ -144,30 +160,44 @@ function createRenderer(canvas) {
   gl.enable(gl.POLYGON_OFFSET_FILL);
   gl.polygonOffset(1, 1);
 
-  const matrix = gl.getUniformLocation(program, 'matrix');
-  const position = gl.getAttribLocation(program, 'position');
-  const color = gl.getAttribLocation(program, 'color');
-  gl.enableVertexAttribArray(position);
-  gl.enableVertexAttribArray(color);
+  const uniform = (name) => gl.getUniformLocation(program, name);
+  const attributes = [['position', 3], ['color', 3], ['normal', 3], ['kind', 1]].map(([name, size]) => {
+    const location = gl.getAttribLocation(program, name);
+    gl.enableVertexAttribArray(location);
+    return { location, size };
+  });
 
   const upload = (data) => {
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    return { buffer, count: data.length / 6 };
+    return { buffer, count: data.length / STRIDE };
   };
   const draw = (part, mode) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, part.buffer);
-    gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(color, 3, gl.FLOAT, false, 24, 12);
+    let offset = 0;
+    for (const { location, size } of attributes) {
+      gl.vertexAttribPointer(location, size, gl.FLOAT, false, STRIDE * 4, offset * 4);
+      offset += size;
+    }
     gl.drawArrays(mode, 0, part.count);
   };
   let parts = [];
+  let sky = [0, 0, 0];
 
   return {
-    load(mesh) {
+    load(scene, mode) {
       for (const part of parts) gl.deleteBuffer(part.buffer);
+      const mesh = buildMesh(scene, mode);
       parts = [upload(mesh.triangles), upload(mesh.lines)];
+      sky = mode.night ? [0.03, 0.05, 0.12] : [0.62, 0.80, 0.96];
+      const lights = windowLights(scene.room, scene.windows);
+      gl.uniform3fv(uniform('windowAt[0]'), lights.at);
+      gl.uniform3fv(uniform('windowDir[0]'), lights.dir);
+      gl.uniform1fv(uniform('windowPower[0]'), lights.power);
+      gl.uniform3fv(uniform('lamp'), lampPosition(scene.room));
+      gl.uniform1f(uniform('night'), mode.night ? 1 : 0);
+      gl.uniform1f(uniform('lampOn'), mode.lamp ? 1 : 0);
     },
     render(camera) {
       const ratio = window.devicePixelRatio || 1;
@@ -179,19 +209,23 @@ function createRenderer(canvas) {
         canvas.height = height;
       }
       gl.viewport(0, 0, width, height);
-      gl.clearColor(0.12, 0.13, 0.14, 1);
+      gl.clearColor(...sky, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(matrix, false, cameraMatrix(camera, width / height));
+      gl.uniformMatrix4fv(uniform('matrix'), false, cameraMatrix(camera, width / height));
+      gl.uniform3f(uniform('eye'), camera.x, camera.y, camera.z);
       draw(parts[0], gl.TRIANGLES);
       draw(parts[1], gl.LINES);
     },
   };
 }
 
-export function createView3d(root, { getScene, onRotate, onClose }) {
+export function createView3d(root, { getScene, getText, onRotate, onClose }) {
   const canvas = root.querySelector('canvas');
   const closeButton = root.querySelector('[data-close]');
   const status = root.querySelector('[data-status]');
+  const dayButton = root.querySelector('[data-daytime]');
+  const lampButton = root.querySelector('[data-lamp]');
+  const mode = { night: false, lamp: false };
   const pressed = new Map(); // источник (клавиша или кнопка) → движение
   let renderer;
   let scene = null;
@@ -231,7 +265,27 @@ export function createView3d(root, { getScene, onRotate, onClose }) {
 
   function reload() {
     scene = getScene();
-    renderer.load(buildMesh(scene.room, scene.items, scene.badIds));
+    renderer.load(scene, mode);
+  }
+
+  // Подписи кнопок показывают, что произойдёт по нажатию.
+  function labelButtons() {
+    dayButton.textContent = getText(mode.night ? 'toDay' : 'toNight');
+    lampButton.textContent = getText(mode.lamp ? 'lampOff' : 'lampOn');
+  }
+
+  // Ночью лампа включается сама, днём гаснет; кнопкой лампы это можно изменить.
+  function toggleDay() {
+    mode.night = !mode.night;
+    mode.lamp = mode.night;
+    labelButtons();
+    if (renderer) reload();
+  }
+
+  function toggleLamp() {
+    mode.lamp = !mode.lamp;
+    labelButtons();
+    if (renderer) reload();
   }
 
   // Поворачивает предмет, на который смотрит камера.
@@ -252,6 +306,7 @@ export function createView3d(root, { getScene, onRotate, onClose }) {
     if (!renderer) return;
 
     status.textContent = '';
+    labelButtons();
     reload();
     const { room, items } = scene;
     const start = entryPoint(room, items);
@@ -284,7 +339,9 @@ export function createView3d(root, { getScene, onRotate, onClose }) {
     if (root.hidden) return;
     if (event.code === 'Escape') close();
     else if (event.code === 'KeyR' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) rotateAimed();
-    else if (event.code in MOVES && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    else if ((event.code === 'KeyN' || event.code === 'KeyL') && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      (event.code === 'KeyN' ? toggleDay : toggleLamp)();
+    } else if (event.code in MOVES && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       pressed.set(event.code, { move: MOVES[event.code], fast: event.shiftKey });
     }
@@ -296,6 +353,8 @@ export function createView3d(root, { getScene, onRotate, onClose }) {
     if (wentFullscreen && !document.fullscreenElement) close();
   });
   closeButton.addEventListener('click', close);
+  dayButton.addEventListener('click', toggleDay);
+  lampButton.addEventListener('click', toggleLamp);
   root.querySelector('[data-rotate]').addEventListener('click', rotateAimed);
 
   for (const button of root.querySelectorAll('[data-move]')) {

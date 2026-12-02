@@ -41,6 +41,13 @@
       </form>
 
       <section>
+        <h2 data-i18n="windows"></h2>
+        <ul id="windows"></ul>
+        <button type="button" id="add-window" data-i18n="addWindow"></button>
+        <p class="hint" data-i18n="windowHint"></p>
+      </section>
+
+      <section>
         <h2 data-i18n="inRoom"></h2>
         <p class="hint" id="empty" data-i18n="empty"></p>
         <ul id="items"></ul>
@@ -79,7 +86,11 @@
     <canvas></canvas>
     <p class="overlay-hint" data-i18n="hint3d"></p>
     <p class="overlay-error" data-unsupported data-i18n="noWebgl" hidden></p>
-    <button type="button" class="close" data-close data-i18n="exit"></button>
+    <div class="top-actions">
+      <button type="button" data-daytime></button>
+      <button type="button" data-lamp></button>
+      <button type="button" data-close data-i18n="exit"></button>
+    </div>
     <span class="crosshair" aria-hidden="true">+</span>
     <div class="turn">
       <p data-status role="status"></p>
