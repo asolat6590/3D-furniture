@@ -19,4 +19,7 @@ app.get('/api/catalog', async (req, res) => {
   }
 });
 
-app.listen(port, () => console.log(`http://localhost:${port}`));
+// На Vercel приложение запускает сама платформа (public/ она раздаёт напрямую).
+if (!process.env.VERCEL) app.listen(port, () => console.log(`http://localhost:${port}`));
+
+export default app;
