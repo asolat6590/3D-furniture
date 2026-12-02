@@ -89,7 +89,10 @@ button.primary, .lang button.active { background: #2f5d50; border-color: #2f5d50
 html:has(#view3d.maximized) { overflow: hidden; }
 #view3d canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 #view3d canvas:active { cursor: grabbing; }
-.top-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+.top-actions { position: absolute; top: 12px; right: 12px; left: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; pointer-events: none; }
+.top-actions button { pointer-events: auto; }
+.views.split #view3d:not(.maximized) .overlay-hint { top: 92px; }
+#view3d.overview .crosshair { opacity: 0.6; }
 .overlay-hint, .overlay-error {
   position: absolute;
   left: 12px;

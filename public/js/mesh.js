@@ -7,6 +7,10 @@ import { addLandscape } from './landscape.js';
 export const INSIDE = 0; // комната: дневной свет из окон и лампа
 export const OUTSIDE = 1; // улица: солнце или луна
 export const GLOW = 2; // светится сама
+// Освещаются как комната, но в обзоре могут скрываться.
+export const WALL = 3; // 3…6: стены в порядке WALLS
+export const CEILING = 7;
+export const LAMP_GLOW = 8;
 
 export const STRIDE = 10; // позиция 3, цвет 3, нормаль 3, тип 1
 
@@ -61,7 +65,7 @@ export function createBuilder() {
   function line(a, b, color, kind = INSIDE) {
     for (const point of [a, b]) lines.push(...point, ...color, 0, 0, 0, kind);
   }
-  function box({ x, y, z, w, h, d }, color, kind, edges = false) {
+  function box({ x, y, z, w, h, d }, color, kind = INSIDE, edges = false) {
     const [x2, y2, z2] = [x + w, y + h, z + d];
     const p = [
       [x, y, z], [x2, y, z], [x2, y, z2], [x, y, z2],
@@ -95,7 +99,7 @@ function addRoom(builder, room, windows, roomType) {
   const { quad, line, box } = builder;
   const { width: W, length: L, height: H } = room;
   quad([0, 0, 0], [W, 0, 0], [W, 0, L], [0, 0, L], floor); // пол
-  quad([0, H, 0], [W, H, 0], [W, H, L], [0, H, L], [0.96, 0.96, 0.95]); // потолок
+  quad([0, H, 0], [W, H, 0], [W, H, L], [0, H, L], [0.96, 0.96, 0.95], CEILING); // потолок
 
   const paint = { top: [0.90, 0.88, 0.83], bottom: [0.88, 0.86, 0.81], left: [0.85, 0.83, 0.79], right: [0.83, 0.81, 0.77] };
   const frame = [0.97, 0.97, 0.97];
@@ -104,7 +108,8 @@ function addRoom(builder, room, windows, roomType) {
   for (const wall of WALLS) {
     const holes = windows.filter((w) => w.wall === wall).map((w) => opening(w, room)).filter(Boolean);
     const at = (u, y) => wallPoint(wall, u, y, room);
-    const rect = (u1, u2, y1, y2, color) => quad(at(u1, y1), at(u2, y1), at(u2, y2), at(u1, y2), color);
+    const kind = WALL + WALLS.indexOf(wall);
+    const rect = (u1, u2, y1, y2, color) => quad(at(u1, y1), at(u2, y1), at(u2, y2), at(u1, y2), color, kind);
     for (const p of wallPieces(wallLength(wall, room), H, holes)) rect(p.u1, p.u2, p.y1, p.y2, paint[wall].map((c, i) => Math.min(1, c * tint[i])));
 
     // Рама: бруски по краям проёма и переплёт крестом.
@@ -115,7 +120,7 @@ function addRoom(builder, room, windows, roomType) {
         box({
           x: Math.min(x1, x2) - (x1 === x2 ? 2 : 0), y: c, z: Math.min(z1, z2) - (z1 === z2 ? 2 : 0),
           w: Math.abs(x2 - x1) || 4, h: d - c, d: Math.abs(z2 - z1) || 4,
-        }, frame, INSIDE, true);
+        }, frame, kind, true);
       };
       const t = Math.min(5, (u2 - u1) / 6, (y2 - y1) / 6);
       bar(u1, u2, y1, y1 + t);
@@ -131,22 +136,22 @@ function addRoom(builder, room, windows, roomType) {
   const seam = [0.58, 0.49, 0.38];
   for (let x = 50; x < W; x += 50) line([x, 0.3, 0], [x, 0.3, L], seam);
   for (let z = 50; z < L; z += 50) line([0, 0.3, z], [W, 0.3, z], seam);
-  for (const y of [0.5, H - 0.5]) {
-    line([0, y, 0], [W, y, 0], dark);
-    line([W, y, 0], [W, y, L], dark);
-    line([W, y, L], [0, y, L], dark);
-    line([0, y, L], [0, y, 0], dark);
+  for (const [y, kind] of [[0.5, INSIDE], [H - 0.5, CEILING]]) {
+    line([0, y, 0], [W, y, 0], dark, kind);
+    line([W, y, 0], [W, y, L], dark, kind);
+    line([W, y, L], [0, y, L], dark, kind);
+    line([0, y, L], [0, y, 0], dark, kind);
   }
-  for (const [x, z] of [[0, 0], [W, 0], [W, L], [0, L]]) line([x, 0, z], [x, H, z], dark);
+  for (const [x, z] of [[0, 0], [W, 0], [W, L], [0, L]]) line([x, 0, z], [x, H, z], dark, CEILING);
 }
 
 function addLamp(builder, room, on) {
   const [x, y, z] = lampPosition(room);
-  builder.box({ x: x - 1, y: y + 10, z: z - 1, w: 2, h: room.height - y - 10, d: 2 }, [0.2, 0.2, 0.2], INSIDE);
+  builder.box({ x: x - 1, y: y + 10, z: z - 1, w: 2, h: room.height - y - 10, d: 2 }, [0.2, 0.2, 0.2], CEILING);
   builder.box(
     { x: x - 18, y, z: z - 18, w: 36, h: 10, d: 36 },
     on ? [1, 0.93, 0.70] : [0.75, 0.73, 0.68],
-    on ? GLOW : INSIDE,
+    on ? LAMP_GLOW : CEILING,
     true,
   );
 }

@@ -42,15 +42,26 @@ uniform vec3 lamp;
 uniform vec3 windowAt[${MAX_WINDOWS}];
 uniform vec3 windowDir[${MAX_WINDOWS}];
 uniform float windowPower[${MAX_WINDOWS}];
+uniform float overview;
+uniform vec2 roomSize;
 
 void main() {
-  if (type > 1.5) { gl_FragColor = vec4(shade, 1.0); return; }
+  if (overview > 0.5) {
+    // Без улицы, потолка и лампы; стены между камерой и комнатой прозрачны.
+    if (type > 0.5 && type < 1.5) discard;
+    if (type > 6.5) discard;
+    if (type > 2.5 && type < 3.5 && eye.z < 0.0) discard;
+    if (type > 3.5 && type < 4.5 && eye.x > roomSize.x) discard;
+    if (type > 4.5 && type < 5.5 && eye.z > roomSize.y) discard;
+    if (type > 5.5 && type < 6.5 && eye.x < 0.0) discard;
+  }
+  if ((type > 1.5 && type < 2.5) || type > 7.5) { gl_FragColor = vec4(shade, 1.0); return; }
 
   bool flat_ = dot(face, face) < 0.5; // линия
   vec3 n = flat_ ? vec3(0.0) : normalize(face);
   if (dot(n, eye - point) < 0.0) n = -n; // освещаем видимую сторону
 
-  if (type > 0.5) {
+  if (type > 0.5 && type < 1.5) {
     float sun = flat_ ? 0.4 : max(dot(n, normalize(vec3(0.4, 0.8, 0.3))), 0.0);
     vec3 light = mix(vec3(0.50) + vec3(0.62, 0.58, 0.48) * sun,
                      vec3(0.07, 0.09, 0.17) + vec3(0.08, 0.10, 0.18) * sun, night);
@@ -184,12 +195,14 @@ function createRenderer(canvas) {
   };
   let parts = [];
   let sky = [0, 0, 0];
+  let nightSky = false;
 
   return {
     load(scene, mode) {
       for (const part of parts) gl.deleteBuffer(part.buffer);
       const mesh = buildMesh(scene, mode);
       parts = [upload(mesh.triangles), upload(mesh.lines)];
+      nightSky = mode.night;
       sky = mode.night ? [0.03, 0.05, 0.12] : [0.62, 0.80, 0.96];
       const lights = windowLights(scene.room, scene.windows);
       gl.uniform3fv(uniform('windowAt[0]'), lights.at);
@@ -198,8 +211,9 @@ function createRenderer(canvas) {
       gl.uniform3fv(uniform('lamp'), lampPosition(scene.room));
       gl.uniform1f(uniform('night'), mode.night ? 1 : 0);
       gl.uniform1f(uniform('lampOn'), mode.lamp ? 1 : 0);
+      gl.uniform2f(uniform('roomSize'), scene.room.width, scene.room.length);
     },
-    render(camera) {
+    render(camera, overview) {
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(canvas.clientWidth * ratio);
       const height = Math.round(canvas.clientHeight * ratio);
@@ -209,7 +223,8 @@ function createRenderer(canvas) {
         canvas.height = height;
       }
       gl.viewport(0, 0, width, height);
-      gl.clearColor(...sky, 1);
+      gl.clearColor(...(overview ? sky.map((c) => c * 0.55 + (nightSky ? 0.02 : 0.38)) : sky), 1);
+      gl.uniform1f(uniform('overview'), overview ? 1 : 0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(uniform('matrix'), false, cameraMatrix(camera, width / height));
       gl.uniform3f(uniform('eye'), camera.x, camera.y, camera.z);
@@ -235,13 +250,17 @@ export function createView3d(root, { getScene, getText, onRotate }) {
   let last = 0;
   let personHeight = 175;
   let dirty = false; // сцена изменилась, перестроить перед кадром
+  let orbit = null; // обзор снаружи: { yaw, pitch, distance }, иначе null
+  const overviewButton = root.querySelector('[data-overview]');
 
   function tick(time) {
     if (dirty) {
       reload();
       // Комната могла стать меньше: камера остаётся внутри.
-      Object.assign(camera, walk(camera, 0, 0, scene.room, scene.items));
-      camera.y = eyeHeight(personHeight, scene.room.height);
+      if (!orbit) {
+        Object.assign(camera, walk(camera, 0, 0, scene.room, scene.items));
+        camera.y = eyeHeight(personHeight, scene.room.height);
+      }
     }
     const dt = Math.min((time - last) / 1000, 0.05);
     last = time;
@@ -254,8 +273,12 @@ export function createView3d(root, { getScene, getText, onRotate }) {
       side += move[1] * k;
       turn += move[2];
     }
-    camera.yaw += Math.sign(turn) * TURN * dt;
-    if (forward || side) {
+    if (orbit) {
+      // В обзоре вперёд и назад приближают, вбок и поворот вращают вокруг комнаты.
+      orbit.yaw += Math.sign(turn - side) * TURN * dt;
+      zoom(1 - Math.sign(forward) * dt);
+      placeOrbit();
+    } else if (forward || side) {
       const sin = Math.sin(camera.yaw);
       const cos = Math.cos(camera.yaw);
       const step = SPEED * dt;
@@ -266,8 +289,46 @@ export function createView3d(root, { getScene, getText, onRotate }) {
       camera.x = next.x;
       camera.z = next.z;
     }
-    renderer.render(camera);
+    if (!orbit) camera.yaw += Math.sign(turn) * TURN * dt;
+    renderer.render(camera, Boolean(orbit));
     frame = requestAnimationFrame(tick);
+  }
+
+  const roomSpan = () => Math.hypot(scene.room.width, scene.room.length, scene.room.height);
+
+  function zoom(factor) {
+    orbit.distance = Math.max(roomSpan() * 0.5, Math.min(roomSpan() * 3, orbit.distance * factor));
+  }
+
+  // Камера на сфере вокруг середины комнаты, смотрит в её центр.
+  function placeOrbit() {
+    const { width, length, height } = scene.room;
+    const flat = Math.cos(orbit.pitch) * orbit.distance;
+    camera = {
+      x: width / 2 - Math.sin(orbit.yaw) * flat,
+      y: height * 0.3 - Math.sin(orbit.pitch) * orbit.distance,
+      z: length / 2 + Math.cos(orbit.yaw) * flat,
+      yaw: orbit.yaw,
+      pitch: orbit.pitch,
+    };
+  }
+
+  let inside = null; // где стояли до перехода в обзор
+
+  function toggleOverview() {
+    if (!camera || !renderer) return;
+    if (orbit) {
+      orbit = null;
+      camera = inside;
+      dirty = true; // комната могла измениться, пока смотрели снаружи
+    } else {
+      inside = camera;
+      orbit = { yaw: 0.5, pitch: -0.75, distance: roomSpan() };
+      placeOrbit();
+    }
+    root.classList.toggle('overview', Boolean(orbit));
+    status.textContent = '';
+    labelButtons();
   }
 
   function reload() {
@@ -280,6 +341,8 @@ export function createView3d(root, { getScene, getText, onRotate }) {
   function labelButtons() {
     dayButton.textContent = getText(mode.night ? 'toDay' : 'toNight');
     lampButton.textContent = getText(mode.lamp ? 'lampOff' : 'lampOn');
+    overviewButton.textContent = getText(orbit ? 'toInside' : 'toOverview');
+    root.querySelector('.overlay-hint').textContent = getText(orbit ? 'hintOverview' : 'hint3d');
     fullButton.textContent = getText(isFull() ? 'exitFull' : 'full');
   }
 
@@ -356,6 +419,8 @@ export function createView3d(root, { getScene, getText, onRotate }) {
     pressed.clear();
     look = null;
     camera = null;
+    orbit = null;
+    root.classList.remove('overview');
     if (document.fullscreenElement === root) document.exitFullscreen();
     root.classList.remove('maximized');
     root.hidden = true;
@@ -387,6 +452,8 @@ export function createView3d(root, { getScene, getText, onRotate }) {
     if (event.code === 'KeyR') {
       if (planShown && !focused) return false;
       if (!event.repeat) rotateAimed();
+    } else if (event.code === 'KeyV') {
+      if (!event.repeat) toggleOverview();
     } else if (event.code === 'KeyN') {
       if (!event.repeat) toggleDay();
     } else if (event.code === 'KeyL') {
@@ -406,6 +473,12 @@ export function createView3d(root, { getScene, getText, onRotate }) {
     labelButtons();
   });
   fullButton.addEventListener('click', toggleFull);
+  overviewButton.addEventListener('click', toggleOverview);
+  canvas.addEventListener('wheel', (event) => {
+    if (!orbit) return;
+    event.preventDefault();
+    zoom(Math.exp(event.deltaY * 0.001));
+  }, { passive: false });
   dayButton.addEventListener('click', toggleDay);
   lampButton.addEventListener('click', toggleLamp);
   root.querySelector('[data-rotate]').addEventListener('click', rotateAimed);
@@ -428,6 +501,12 @@ export function createView3d(root, { getScene, getText, onRotate }) {
   });
   canvas.addEventListener('pointermove', (event) => {
     if (!look || !camera) return;
+    if (orbit) {
+      orbit.yaw -= (event.clientX - look.x) * 0.006;
+      orbit.pitch = Math.max(-1.5, Math.min(-0.15, orbit.pitch - (event.clientY - look.y) * 0.005));
+      look = { x: event.clientX, y: event.clientY };
+      return;
+    }
     camera.yaw += (event.clientX - look.x) * 0.004;
     camera.pitch = Math.max(-1.4, Math.min(1.4, camera.pitch - (event.clientY - look.y) * 0.004));
     look = { x: event.clientX, y: event.clientY };
